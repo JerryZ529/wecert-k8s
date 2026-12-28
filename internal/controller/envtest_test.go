@@ -64,8 +64,15 @@ func TestEnvtestDomainCertificate(t *testing.T) {
 	if err := c.Create(ctx, ns); err != nil {
 		t.Fatalf("create namespace: %v", err)
 	}
-	if err := c.Create(ctx, clusterIssuer("wecert-private-ca", "CA", true, false, "")); err != nil {
+	issuer := clusterIssuer("wecert-private-ca", "CA", true, false, "")
+	status := issuer.Object["status"]
+	if err := c.Create(ctx, issuer); err != nil {
 		t.Fatalf("create ClusterIssuer: %v", err)
+	}
+	// Status is a subresource: the API server drops it on create, so it is set separately.
+	issuer.Object["status"] = status
+	if err := c.Status().Update(ctx, issuer); err != nil {
+		t.Fatalf("set the status of the ClusterIssuer: %v", err)
 	}
 
 	dc := &v1alpha1.DomainCertificate{

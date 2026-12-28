@@ -80,6 +80,8 @@ spec:
                   allowed as the leftmost label, for example "*.example.com". With issuer
                   acme a wildcard needs a DNS-01 solver on the ACME issuer.
                 items:
+                  maxLength: 253
+                  minLength: 1
                   type: string
                 maxItems: 100
                 minItems: 1
@@ -153,10 +155,13 @@ spec:
             - issuer
             type: object
             x-kubernetes-validations:
-            - message: 'dnsNames must be lowercase DNS names. A wildcard is only allowed
-                as the leftmost label: *.example.com'
-              rule: 'self.dnsNames.all(n, n.startsWith(''*.'') ? n.substring(2).matches(''^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,}$'')
-                : n.matches(''^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,}$''))'
+            - message: dnsNames must be lowercase DNS names, for example www.example.com
+                or *.example.com
+              rule: self.dnsNames.all(n, n.matches('^[a-z0-9.-]+$'))
+            - message: a wildcard is only allowed as the leftmost label, for example
+                *.example.com
+              rule: self.dnsNames.all(n, !n.contains('*') || (n.startsWith('*.') &&
+                !n.substring(2).contains('*')))
             - message: usages 'client auth' is only valid with issuer private. The
                 ACME issuer no longer issues client certificates
               rule: '!(self.issuer == ''acme'' && has(self.usages) && ''client auth''
