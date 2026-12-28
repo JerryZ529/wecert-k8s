@@ -65,7 +65,7 @@ func newHarness(t *testing.T, objects ...client.Object) *harness {
 				}
 				return c.Update(ctx, obj, opts...)
 			},
-			SubResourceUpdate: func(ctx context.Context, c client.WithWatch, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+			SubResourceUpdate: func(ctx context.Context, c client.Client, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
 				h.statusUpdates++
 				return c.SubResource(subResourceName).Update(ctx, obj, opts...)
 			},
