@@ -69,7 +69,7 @@ func TestDesiredCertificateSpecPrivateSendsLifetime(t *testing.T) {
 
 	spec := desiredCertificateSpec(dc, "wecert-private-ca")
 
-	if spec.Duration != (2160 * time.Hour).String() || spec.RenewBefore != (720 * time.Hour).String() {
+	if spec.Duration != (2160*time.Hour).String() || spec.RenewBefore != (720*time.Hour).String() {
 		t.Errorf("lifetime = %q / %q, want the durations the spec asks for", spec.Duration, spec.RenewBefore)
 	}
 	if spec.CommonName == nil || *spec.CommonName != "example.com" {

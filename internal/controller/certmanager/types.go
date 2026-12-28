@@ -24,13 +24,13 @@ const (
 	APIVersion = "cert-manager.io/v1"
 
 	// KindCertificate and KindClusterIssuer are the kinds wecert-k8s works with.
-	KindCertificate  = "Certificate"
+	KindCertificate   = "Certificate"
 	KindClusterIssuer = "ClusterIssuer"
 )
 
 // GroupKinds of the resources wecert-k8s works with.
 var (
-	CertificateGK  = schema.GroupKind{Group: GroupName, Kind: KindCertificate}
+	CertificateGK   = schema.GroupKind{Group: GroupName, Kind: KindCertificate}
 	ClusterIssuerGK = schema.GroupKind{Group: GroupName, Kind: KindClusterIssuer}
 )
 
@@ -145,15 +145,15 @@ type IssuerReference struct {
 // wecert-k8s manages. Fields wecert-k8s leaves to cert-manager are not here,
 // so they are never compared and never overwritten on purpose.
 type CertificateSpec struct {
-	SecretName  string            `json:"secretName"`
-	CommonName  *string           `json:"commonName,omitempty"`
-	DNSNames    []string          `json:"dnsNames"`
-	Duration    string            `json:"duration,omitempty"`
-	RenewBefore string            `json:"renewBefore,omitempty"`
-	Usages      []string          `json:"usages,omitempty"`
-	PrivateKey  *PrivateKey      `json:"privateKey,omitempty"`
-	IssuerRef   IssuerReference   `json:"issuerRef"`
-	IsCA        bool              `json:"isCA,omitempty"`
+	SecretName  string          `json:"secretName"`
+	CommonName  *string         `json:"commonName,omitempty"`
+	DNSNames    []string        `json:"dnsNames"`
+	Duration    string          `json:"duration,omitempty"`
+	RenewBefore string          `json:"renewBefore,omitempty"`
+	Usages      []string        `json:"usages,omitempty"`
+	PrivateKey  *PrivateKey     `json:"privateKey,omitempty"`
+	IssuerRef   IssuerReference `json:"issuerRef"`
+	IsCA        bool            `json:"isCA,omitempty"`
 }
 
 // PrivateKey mirrors the fields of a cert-manager private key that wecert-k8s manages.

@@ -40,7 +40,7 @@ type KeyAlgorithm string
 
 const (
 	KeyAlgorithmECDSA KeyAlgorithm = "ECDSA"
-	KeyAlgorithmRSA    KeyAlgorithm = "RSA"
+	KeyAlgorithmRSA   KeyAlgorithm = "RSA"
 )
 
 // Condition types reported on a DomainCertificate.

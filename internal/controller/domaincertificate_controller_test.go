@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -77,7 +77,7 @@ func newHarness(t *testing.T, objects ...client.Object) *harness {
 func (h *harness) reconcile(t *testing.T, dc *v1alpha1.DomainCertificate) ctrl.Result {
 	t.Helper()
 	r := &DomainCertificateReconciler{
-		Client:             h.client,
+		Client:            h.client,
 		PrivateIssuerName: privateIssuer,
 		ACMEIssuerName:    acmeIssuerName,
 		Recorder:          h.recorder,
@@ -311,8 +311,8 @@ func TestReconcileMirrorsCertificateStatus(t *testing.T) {
 		"conditions": []any{map[string]any{
 			"type": certmanager.ConditionTypeReady, "status": "True", "reason": "Ready", "message": "Certificate is up to date and has not expired",
 		}},
-		"notAfter":     "2027-03-28T10:00:00Z",
-		"renewalTime":  "2027-02-26T10:00:00Z",
+		"notAfter":    "2027-03-28T10:00:00Z",
+		"renewalTime": "2027-02-26T10:00:00Z",
 	}
 	h := newHarness(t, dc, clusterIssuer(privateIssuer, "CA", true, false, ""), cert)
 

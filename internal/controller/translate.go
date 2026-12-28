@@ -13,8 +13,8 @@ import (
 
 const (
 	defaultKeyAlgorithm = v1alpha1.KeyAlgorithmECDSA
-	defaultECDSASize     = 256
-	defaultRSASize       = 2048
+	defaultECDSASize    = 256
+	defaultRSASize      = 2048
 
 	// rotationPolicyAlways rotates the private key on every renewal. It is also cert-manager's default.
 	rotationPolicyAlways = "Always"

@@ -77,10 +77,10 @@ func TestEnvtestDomainCertificate(t *testing.T) {
 	}
 
 	r := &DomainCertificateReconciler{
-		Client:             c,
-		PrivateIssuerName:  "wecert-private-ca",
-		ACMEIssuerName:     "wecert-acme",
-		Recorder:           events.NewFakeRecorder(16),
+		Client:            c,
+		PrivateIssuerName: "wecert-private-ca",
+		ACMEIssuerName:    "wecert-acme",
+		Recorder:          events.NewFakeRecorder(16),
 	}
 	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns.Name, Name: "web"}}); err != nil {
 		t.Fatalf("Reconcile() error = %v", err)

@@ -53,11 +53,11 @@ func main() {
 	}
 
 	r := &controller.DomainCertificateReconciler{
-		Client:             mgr.GetClient(),
-		Scheme:             scheme,
-		PrivateIssuerName:  privateIssuerName,
-		ACMEIssuerName:     acmeIssuerName,
-		Recorder:           mgr.GetEventRecorderFor("wecert-k8s"),
+		Client:            mgr.GetClient(),
+		Scheme:            scheme,
+		PrivateIssuerName: privateIssuerName,
+		ACMEIssuerName:    acmeIssuerName,
+		Recorder:          mgr.GetEventRecorder("wecert-k8s"),
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "could not set up the controller")
