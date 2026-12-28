@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -181,7 +180,7 @@ func (r *DomainCertificateReconciler) notReady(ctx context.Context, dc *v1alpha1
 // retried: the DomainCertificate or the issuer has to change first.
 func (r *DomainCertificateReconciler) refuse(ctx context.Context, dc *v1alpha1.DomainCertificate, reason, message string) (ctrl.Result, error) {
 	if r.Recorder != nil {
-		r.Recorder.Event(dc, nil, corev1.EventTypeWarning, reason, "Refusing", message)
+		r.Recorder.Eventf(dc, nil, "Refusing", "%s", message)
 	}
 	condition := newCondition(dc, metav1.ConditionFalse, reason, message)
 	return ctrl.Result{}, r.writeStatus(ctx, dc, condition, r.issuerName(dc.Spec.Issuer), nil, nil, nil)
