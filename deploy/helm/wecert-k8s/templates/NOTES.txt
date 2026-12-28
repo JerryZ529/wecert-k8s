@@ -1,0 +1,36 @@
+wecert-k8s is installed.
+
+Next steps:
+
+1. Wait for the issuers to be Ready:
+
+   kubectl get clusterissuer
+
+2. Request a certificate by creating a DomainCertificate. The certificate ends
+   up in a kubernetes.io/tls Secret of the same namespace:
+
+   kubectl apply -f - <<'EOF'
+   apiVersion: wecert.io/v1alpha1
+   kind: DomainCertificate
+   metadata:
+     name: example
+     namespace: default
+   spec:
+     dnsNames: ["example.internal"]
+     issuer: private
+   EOF
+
+   kubectl get domaincertificates -A
+   kubectl get secret example-tls -n default
+
+3. To trust certificates from the private CA, hand out the root certificate:
+
+   kubectl get secret {{ .Values.privateCa.rootSecretName }} -n {{ .Values.certManagerNamespace }} \
+     -o jsonpath='{.data.ca\.crt}' | base64 -d > ca.crt
+
+{{- if and .Values.acme.enabled (eq .Values.acme.server "https://acme-staging-v02.api.letsencrypt.org/directory") }}
+
+The ACME issuer points at the Let's Encrypt staging environment. Its
+certificates are not trusted by browsers. Once issuing works, switch
+acme.server to https://acme-v02.api.letsencrypt.org/directory and upgrade.
+{{- end }}

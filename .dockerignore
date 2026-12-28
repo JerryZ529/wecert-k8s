@@ -1,0 +1,9 @@
+.git
+.github
+bin
+dist
+deploy
+docs
+examples
+config/crd
+**/*_test.go

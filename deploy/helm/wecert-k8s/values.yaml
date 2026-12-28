@@ -1,0 +1,92 @@
+# Default values for the wecert-k8s chart.
+
+image:
+  repository: ghcr.io/jerryz529/wecert-k8s
+  # tag defaults to Chart.appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# The controller must run as a single replica: one DomainCertificate is
+# translated by one controller, and the chart does not set up leader election.
+replicaCount: 1
+
+imagePullSecrets: []
+nameOverride: ""
+
+serviceAccount:
+  # create controls whether a service account is created.
+  create: true
+  # name is the name of the service account to use. Empty: a name is generated from the release name.
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: true
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Namespace where cert-manager is installed. ClusterIssuers read their
+# Secrets from this namespace, so the root CA Secret is created there.
+certManagerNamespace: cert-manager
+
+# Private CA. A self-signed root CA is bootstrapped once and kept in a Secret;
+# a CA ClusterIssuer then signs certificates with it.
+privateCa:
+  enabled: true
+  issuerName: wecert-private-ca
+  # bootstrapIssuerName is the self-signed ClusterIssuer that signs the root CA.
+  bootstrapIssuerName: wecert-bootstrap-selfsigned
+  rootCertificateName: wecert-root-ca
+  rootSecretName: wecert-root-ca
+  commonName: wecert-k8s Root CA
+  duration: 87600h
+  renewBefore: 8760h
+  keyAlgorithm: ECDSA
+  keySize: 384
+
+# Public ACME issuer (Let's Encrypt). The server points at the staging
+# environment on purpose: switch it to https://acme-v02.api.letsencrypt.org/directory
+# once the whole flow works.
+acme:
+  enabled: true
+  issuerName: wecert-acme
+  server: https://acme-staging-v02.api.letsencrypt.org/directory
+  # email receives expiry notices from Let's Encrypt. Required when enabled.
+  email: ""
+  # profile is the Let's Encrypt certificate profile: classic by default,
+  # or tlsserver (45-day certificates) or shortlived (160-hour certificates).
+  # Both limit a certificate to 25 names.
+  profile: ""
+  accountKeySecretName: wecert-acme-account-key
+  # solvers is the list of ACME solvers. The default is DNS-01 through the
+  # cert-manager-webhook-dnspod webhook (in the Tencent Cloud app marketplace),
+  # which reads the Tencent Cloud API key from a Secret in the cert-manager
+  # namespace. The groupName and solverName must match the installed webhook.
+  solvers:
+    - dns01:
+        webhook:
+          groupName: acme.dnspod.com
+          solverName: dnspod
+          config:
+            secretIdRef:
+              name: dnspod-secret
+              key: secretId
+            secretKeyRef:
+              name: dnspod-secret
+              key: secretKey

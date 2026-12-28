@@ -1,0 +1,75 @@
+# A test service that serves a certificate from a DomainCertificate, to check
+# that the Secret is correct without going through an ingress.
+#
+# Apply it after the Secret exists. From inside the cluster:
+#
+#   kubectl run curl --rm -it --image=curlimages/curl --restart=Never -- \
+#     curl -skvo /dev/null https://tls-test.default.svc
+#
+# The subject, issuer and expire date lines of the output are the certificate
+# the service returns.
+#
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tls-test-config
+  namespace: default
+data:
+  default.conf: |
+    server {
+      listen 443 ssl;
+      server_name _;
+      ssl_certificate /etc/nginx/tls/tls.crt;
+      ssl_certificate_key /etc/nginx/tls/tls.key;
+      location / { return 200 "ok\n"; }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tls-test
+  namespace: default
+  labels:
+    app: tls-test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tls-test
+  template:
+    metadata:
+      labels:
+        app: tls-test
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.29-alpine
+          ports:
+            - containerPort: 443
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/nginx/tls
+              readOnly: true
+            - name: config
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      volumes:
+        - name: tls
+          secret:
+            # Change this to the secretName of the DomainCertificate under test.
+            secretName: demo-tls
+        - name: config
+          configMap:
+            name: tls-test-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tls-test
+  namespace: default
+spec:
+  ports:
+    - port: 443
+      targetPort: 443
+  selector:
+    app: tls-test

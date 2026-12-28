@@ -1,0 +1,18 @@
+# Build output
+bin/
+dist/
+*.tgz
+
+# Test and coverage artifacts
+cover.out
+coverage.html
+
+# Local values files with real credentials. Only values.example.yaml belongs in
+# the repository.
+deploy/helm/wecert-k8s/values.local.yaml
+
+# OS / editor noise
+.DDS_Store
+*.swp
+.idea/
+.vscode/

@@ -1,0 +1,17 @@
+# A client certificate for mTLS. Client certificates can only come from the
+# private CA: Let's Encrypt stopped issuing them.
+apiVersion: wecert.io/v1alpha1
+kind: DomainCertificate
+metadata:
+  name: client-frontend
+  namespace: default
+spec:
+  # A name that identifies the client. It is not resolved, but it must be a DNS name.
+  dnsNames:
+    - client-frontend.internal.example.com
+  issuer: private
+  secretName: client-frontend-tls
+  usages:
+    - client auth
+  duration: 720h
+  renewBefore: 168h

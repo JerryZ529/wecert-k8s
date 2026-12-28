@@ -1,0 +1,7 @@
+apiVersion: v2
+name: wecert-k8s
+description: Domain certificates for Kubernetes, issued by cert-manager from a private CA or from Let's Encrypt
+type: application
+kubeVersion: ">=1.32.0-0"
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,20 @@
+# A server certificate from the cluster's private CA, for an internal name.
+#
+# The certificate ends up in the Secret api-internal-tls. Anything in the
+# cluster can mount it, but clients only trust it when they have the root CA:
+#
+#   kubectl get secret wecert-root-ca -n cert-manager -o jsonpath='{.data.ca\.crt}' | base64 -d > ca.crt
+apiVersion: wecert.io/v1alpha1
+kind: DomainCertificate
+metadata:
+  name: api-internal
+  namespace: default
+spec:
+  dnsNames:
+    - api.internal.example.com
+    - api.default.svc
+    - api.default.svc.cluster.local
+  issuer: private
+  secretName: api-internal-tls
+  duration: 2160h
+  renewBefore: 720h

@@ -1,0 +1,25 @@
+{{- if .Values.acme.enabled }}
+{{- if not .Values.acme.email }}
+{{- fail "acme.email is required when acme.enabled is true: it is the address the CA sends expiry notices to" }}
+{{- end }}
+{{- if not .Values.acme.solvers }}
+{{- fail "acme.solvers must contain at least one solver when acme.enabled is true" }}
+{{- end }}
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ .Values.acme.issuerName }}
+  labels:
+    {{- include "wecert-k8s.labels" . | nindent 4 }}
+spec:
+  acme:
+    server: {{ .Values.acme.server }}
+    email: {{ .Values.acme.email }}
+    {{- if .Values.acme.profile }}
+    profile: {{ .Values.acme.profile }}
+    {{- end }}
+    privateKeySecretRef:
+      name: {{ .Values.acme.accountKeySecretName }}
+    solvers:
+      {{- toYaml .Values.acme.solvers | nindent 6 }}
+{{- end }}

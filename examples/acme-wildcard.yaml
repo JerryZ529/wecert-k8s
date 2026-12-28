@@ -1,0 +1,15 @@
+# A certificate from Let's Encrypt for a domain and all of its subdomains.
+#
+# A wildcard needs the DNS-01 solver on the ACME issuer. The domain must be
+# hosted in the DNS account the solver can edit.
+apiVersion: wecert.io/v1alpha1
+kind: DomainCertificate
+metadata:
+  name: example-com
+  namespace: prod
+spec:
+  dnsNames:
+    - example.com
+    - "*.example.com"
+  issuer: acme
+  secretName: example-com-tls

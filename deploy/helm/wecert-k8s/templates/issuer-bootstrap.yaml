@@ -1,0 +1,39 @@
+{{- if .Values.privateCa.enabled }}
+# The self-signed issuer exists only to sign the root CA once. Everything
+# else is signed by the CA issuer below.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ .Values.privateCa.bootstrapIssuerName }}
+  labels:
+    {{- include "wecert-k8s.labels" . | nindent 4 }}
+spec:
+  selfSigned: {}
+---
+# The root CA. Its private key is stored in the Secret of the same name, in
+# the cert-manager namespace, which is where a ClusterIssuer looks for it.
+#
+# rotationPolicy is Never on purpose: when the root certificate is renewed the
+# key stays the same, so everything that trusts the root keeps working.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ .Values.privateCa.rootCertificateName }}
+  namespace: {{ .Values.certManagerNamespace }}
+  labels:
+    {{- include "wecert-k8s.labels" . | nindent 4 }}
+spec:
+  isCA: true
+  commonName: {{ .Values.privateCa.commonName | quote }}
+  duration: {{ .Values.privateCa.duration }}
+  renewBefore: {{ .Values.privateCa.renewBefore }}
+  privateKey:
+    algorithm: {{ .Values.privateCa.keyAlgorithm }}
+    size: {{ .Values.privateCa.keySize }}
+    rotationPolicy: Never
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: {{ .Values.privateCa.bootstrapIssuerName }}
+  secretName: {{ .Values.privateCa.rootSecretName }}
+{{- end }}

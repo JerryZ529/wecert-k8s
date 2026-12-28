@@ -1,0 +1,18 @@
+# 使用 DNSPod 的域名签发免费证书时需要的权限。
+#
+# 最小权限只需要读写 _acme-challenge 记录。resource 可以收窄到具体的域名：
+# "qcs::dnspod::domain/example.com"。
+{
+  "version": "2.0",
+  "statement": [
+    {
+      "effect": "allow",
+      "action": [
+        "dnspod:CreateRecord",
+        "dnspod:DescribeRecordList",
+        "dnspod:DeleteRecord"
+      ],
+      "resource": ["*"]
+    }
+  ]
+}
