@@ -92,7 +92,8 @@ type PrivateKeySpec struct {
 // A DomainCertificate is turned into a cert-manager Certificate, so cert-manager
 // issues and renews the certificate and stores it in a kubernetes.io/tls Secret.
 //
-// +kubebuilder:validation:XValidation:rule="self.dnsNames.all(n, n.startsWith('*.') ? n.substring(2).matches('^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,}$') : n.matches('^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,}$'))",message="dnsNames must be lowercase DNS names. A wildcard is only allowed as the leftmost label: *.example.com"
+// +kubebuilder:validation:XValidation:rule="self.dnsNames.all(n, n.matches('^[a-z0-9.-]+$'))",message="dnsNames must be lowercase DNS names, for example www.example.com or *.example.com"
+// +kubebuilder:validation:XValidation:rule="self.dnsNames.all(n, !n.contains('*') || (n.startsWith('*.') && !n.substring(2).contains('*')))",message="a wildcard is only allowed as the leftmost label, for example *.example.com"
 // +kubebuilder:validation:XValidation:rule="!(self.issuer == 'acme' && has(self.usages) && 'client auth' in self.usages)",message="usages 'client auth' is only valid with issuer private. The ACME issuer no longer issues client certificates"
 // +kubebuilder:validation:XValidation:rule="!(self.issuer == 'acme' && has(self.duration))",message="duration is only valid with issuer private. The ACME CA decides the certificate lifetime"
 // +kubebuilder:validation:XValidation:rule="!(self.issuer == 'acme' && has(self.renewBefore))",message="renewBefore is only valid with issuer private. The ACME CA decides the certificate lifetime"
@@ -103,6 +104,8 @@ type DomainCertificateSpec struct {
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=100
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=253
 	DNSNames []string `json:"dnsNames"`
 
 	// Issuer selects where the certificate comes from: private or acme.
