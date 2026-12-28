@@ -17,7 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/client-go/tools/record"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
@@ -80,7 +80,7 @@ func TestEnvtestDomainCertificate(t *testing.T) {
 		Client:             c,
 		PrivateIssuerName:  "wecert-private-ca",
 		ACMEIssuerName:     "wecert-acme",
-		Recorder:           record.NewFakeRecorder(16),
+		Recorder:           events.NewFakeRecorder(16),
 	}
 	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns.Name, Name: "web"}}); err != nil {
 		t.Fatalf("Reconcile() error = %v", err)

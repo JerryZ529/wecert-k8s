@@ -12,7 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/tools/record"
+	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -45,7 +45,7 @@ type DomainCertificateReconciler struct {
 	// ACMEIssuerName is the ClusterIssuer behind issuer: acme.
 	ACMEIssuerName string
 	// Recorder emits events on the DomainCertificate.
-	Recorder record.EventRecorder
+	Recorder events.EventRecorder
 }
 
 // Reconcile converges the Certificate of one DomainCertificate and mirrors
@@ -104,8 +104,8 @@ func (r *DomainCertificateReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		}
 		if err := r.Create(ctx, created); err != nil {
 			if apierrors.IsAlreadyExists(err) {
-				// Created in the meantime: look again on the next pass.
-				return ctrl.Result{Requeue: true}, nil
+				// Created in the meantime: look again shortly.
+				return ctrl.Result{RequeueAfter: time.Second}, nil
 			}
 			return r.fail(ctx, &dc, fmt.Errorf("create Certificate %s/%s: %w", dc.Namespace, dc.Name, err))
 		}
@@ -181,7 +181,7 @@ func (r *DomainCertificateReconciler) notReady(ctx context.Context, dc *v1alpha1
 // retried: the DomainCertificate or the issuer has to change first.
 func (r *DomainCertificateReconciler) refuse(ctx context.Context, dc *v1alpha1.DomainCertificate, reason, message string) (ctrl.Result, error) {
 	if r.Recorder != nil {
-		r.Recorder.Eventf(dc, corev1.EventTypeWarning, reason, "%s", message)
+		r.Recorder.Event(dc, nil, corev1.EventTypeWarning, reason, "Refusing", message)
 	}
 	condition := newCondition(dc, metav1.ConditionFalse, reason, message)
 	return ctrl.Result{}, r.writeStatus(ctx, dc, condition, r.issuerName(dc.Spec.Issuer), nil, nil, nil)

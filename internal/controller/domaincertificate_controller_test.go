@@ -14,7 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/client-go/tools/record"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -34,7 +34,7 @@ const (
 // harness is a fake client plus counters for the writes the controller makes.
 type harness struct {
 	client             client.Client
-	recorder           *record.FakeRecorder
+	recorder           *events.FakeRecorder
 	certificateUpdates int
 	statusUpdates      int
 }
@@ -53,7 +53,7 @@ func testScheme(t *testing.T) *runtime.Scheme {
 
 func newHarness(t *testing.T, objects ...client.Object) *harness {
 	t.Helper()
-	h := &harness{recorder: record.NewFakeRecorder(16)}
+	h := &harness{recorder: events.NewFakeRecorder(16)}
 	h.client = fake.NewClientBuilder().
 		WithScheme(testScheme(t)).
 		WithStatusSubresource(&v1alpha1.DomainCertificate{}).
@@ -254,7 +254,7 @@ func TestReconcileIssuerMismatch(t *testing.T) {
 	result := h.reconcile(t, dc)
 
 	wantReason(t, h, dc, metav1.ConditionFalse, v1alpha1.ReasonIssuerMismatch)
-	if result.RequeueAfter != 0 || result.Requeue {
+	if result.RequeueAfter != 0 {
 		t.Errorf("a mismatched issuer should not be retried until something changes, got %+v", result)
 	}
 	select {
