@@ -59,13 +59,13 @@ func newHarness(t *testing.T, objects ...client.Object) *harness {
 		WithStatusSubresource(&v1alpha1.DomainCertificate{}).
 		WithObjects(objects...).
 		WithInterceptorFuncs(interceptor.Funcs{
-			Update: func(ctx context.Context, c client.Client, obj client.Object, opts ...client.UpdateOption) error {
+			Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
 				if obj.GetObjectKind().GroupVersionKind().Kind == certmanager.KindCertificate {
 					h.certificateUpdates++
 				}
 				return c.Update(ctx, obj, opts...)
 			},
-			SubResourceUpdate: func(ctx context.Context, c client.Client, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+			SubResourceUpdate: func(ctx context.Context, c client.WithWatch, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
 				h.statusUpdates++
 				return c.SubResource(subResourceName).Update(ctx, obj, opts...)
 			},
