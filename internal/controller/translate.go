@@ -156,7 +156,7 @@ func durationString(d *metav1.Duration) string {
 	if d == nil {
 		return ""
 	}
-	return d.Duration().String()
+	return d.Duration.String()
 }
 
 func hasWildcard(names []string) bool {

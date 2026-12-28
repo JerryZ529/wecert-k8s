@@ -237,12 +237,11 @@ func (r *DomainCertificateReconciler) ownerReferences(dc *v1alpha1.DomainCertifi
 // the Certificates it owns, so a change cert-manager makes to a Certificate
 // is reflected on the DomainCertificate.
 func (r *DomainCertificateReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	_, err := ctrl.NewControllerManagedBy(mgr).
+	return ctrl.NewControllerManagedBy(mgr).
 		Named("domaincertificate").
 		For(&v1alpha1.DomainCertificate{}).
 		Owns(certmanager.NewCertificate()).
 		Complete(r)
-	return err
 }
 
 func newCondition(dc *v1alpha1.DomainCertificate, status metav1.ConditionStatus, reason, message string) metav1.Condition {
