@@ -16,11 +16,19 @@ import (
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/JerryZ529/wecert-k8s/api/v1alpha1"
 	"github.com/JerryZ529/wecert-k8s/internal/controller/certmanager"
 )
+
+// finalizerName marks a DomainCertificate whose Certificate and Secret the
+// controller still has to remove.
+const finalizerName = "wecert.io/cleanup"
+
+// certificateNameAnnotation is how cert-manager marks the Secret it wrote for a Certificate.
+const certificateNameAnnotation = "cert-manager.io/certificate-name"
 
 // issuerNotReadyRequeue is how long to wait before looking again at an issuer
 // that does not exist yet or is not Ready yet.
@@ -35,6 +43,7 @@ const issuerNotReadyRequeue = 30 * time.Second
 // +kubebuilder:rbac:groups=wecert.io,resources=domaincertificates/status,verbs=get;patch;update
 // +kubebuilder:rbac:groups=cert-manager.io,resources=certificates,verbs=create;delete;get;list;patch;update;watch
 // +kubebuilder:rbac:groups=cert-manager.io,resources=clusterissuers,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;delete
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 type DomainCertificateReconciler struct {
 	client.Client
@@ -57,10 +66,8 @@ func (r *DomainCertificateReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	if err := r.Get(ctx, req.NamespacedName, &dc); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	// The Certificate carries an owner reference to this object, so deleting a
-	// DomainCertificate removes the Certificate and its Secret. Nothing to do.
 	if !dc.DeletionTimestamp.IsZero() {
-		return ctrl.Result{}, nil
+		return r.finalize(ctx, &dc)
 	}
 
 	// 1. The issuer this DomainCertificate selects.
@@ -93,7 +100,19 @@ func (r *DomainCertificateReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return r.refuse(ctx, &dc, verr.Reason, verr.Message)
 	}
 
-	// 5. The cert-manager Certificate in the same namespace.
+	// 5. The finalizer goes on before the Certificate is created, so a
+	// DomainCertificate that is deleted takes its Secret with it: cert-manager
+	// leaves the Secret in place when a Certificate is deleted.
+	if controllerutil.AddFinalizer(&dc, finalizerName) {
+		if err := r.Update(ctx, &dc); err != nil {
+			if apierrors.IsNotFound(err) {
+				return ctrl.Result{}, nil
+			}
+			return r.fail(ctx, &dc, fmt.Errorf("add the finalizer: %w", err))
+		}
+	}
+
+	// 6. The cert-manager Certificate in the same namespace.
 	desired := desiredCertificateSpec(&dc, issuerName)
 	existing, err := certmanager.GetCertificate(ctx, r.Client, dc.Namespace, dc.Name)
 	switch {
@@ -135,7 +154,7 @@ func (r *DomainCertificateReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		}
 	}
 
-	// 6. Mirror what cert-manager reports.
+	// 7. Mirror what cert-manager reports.
 	status, err := certmanager.ParseCertificateStatus(existing)
 	if err != nil {
 		return r.fail(ctx, &dc, err)
@@ -215,10 +234,60 @@ func (r *DomainCertificateReconciler) writeStatus(ctx context.Context, dc *v1alp
 		return nil
 	}
 	if err := r.Status().Update(ctx, next); err != nil {
+		if apierrors.IsConflict(err) {
+			// The DomainCertificate changed meanwhile, for example because
+			// its spec was edited. That change is reconciled on the event it
+			// produced, so this stale write is simply dropped.
+			return nil
+		}
 		return fmt.Errorf("update status of DomainCertificate %s: %w", dc.Name, err)
 	}
 	dc.Status = next.Status
 	return nil
+}
+
+// finalize removes the Certificate and the Secret of a DomainCertificate that
+// is being deleted, and then removes the finalizer. The Certificate goes
+// because this object owns it. The Secret stays behind when cert-manager
+// deletes a Certificate, so it is removed here, but only when cert-manager
+// wrote it for this DomainCertificate.
+func (r *DomainCertificateReconciler) finalize(ctx context.Context, dc *v1alpha1.DomainCertificate) (ctrl.Result, error) {
+	if !controllerutil.ContainsFinalizer(dc, finalizerName) {
+		return ctrl.Result{}, nil
+	}
+
+	cert, err := certmanager.GetCertificate(ctx, r.Client, dc.Namespace, dc.Name)
+	switch {
+	case apierrors.IsNotFound(err):
+	case err != nil:
+		return r.fail(ctx, dc, err)
+	case metav1.IsControlledBy(cert, dc):
+		if err := r.Delete(ctx, cert); err != nil && !apierrors.IsNotFound(err) {
+			return r.fail(ctx, dc, fmt.Errorf("delete Certificate %s/%s: %w", dc.Namespace, dc.Name, err))
+		}
+	}
+
+	secret := &corev1.Secret{}
+	err = r.Get(ctx, client.ObjectKey{Namespace: dc.Namespace, Name: secretName(dc)}, secret)
+	switch {
+	case apierrors.IsNotFound(err):
+	case err != nil:
+		return r.fail(ctx, dc, err)
+	case secret.Annotations[certificateNameAnnotation] == dc.Name:
+		if err := r.Delete(ctx, secret); err != nil && !apierrors.IsNotFound(err) {
+			return r.fail(ctx, dc, fmt.Errorf("delete Secret %s/%s: %w", dc.Namespace, secret.Name, err))
+		}
+	}
+
+	controllerutil.RemoveFinalizer(dc, finalizerName)
+	if err := r.Update(ctx, dc); err != nil {
+		if apierrors.IsNotFound(err) {
+			return ctrl.Result{}, nil
+		}
+		return r.fail(ctx, dc, fmt.Errorf("remove the finalizer: %w", err))
+	}
+	logf.FromContext(ctx).Info("removed the Certificate and its Secret", "domaincertificate", dc.Name, "namespace", dc.Namespace)
+	return ctrl.Result{}, nil
 }
 
 // ownerReferences makes the Certificate follow its DomainCertificate.

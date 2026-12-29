@@ -156,6 +156,7 @@ kubectl get secret wecert-root-ca -n cert-manager \
 ## 权限说明
 
 - 控制器只操作自己拥有的 `Certificate`。如果同名的 `Certificate` 已存在且不属于这个 `DomainCertificate`，控制器不会修改它，并报告 `CertificateConflict`。
+- 删除 `DomainCertificate` 时，cert-manager 不会删除它写入的 Secret，所以由控制器删除。控制器只删除带有 cert-manager 标记、确属这个 `DomainCertificate` 的 Secret，同名的其他 Secret 不受影响。
 - 整个集群共用一个 Let's Encrypt 账号。任何能创建 `DomainCertificate` 的命名空间都会消耗同一份速率配额。请用 RBAC 控制谁能创建这个资源。
 - 关于 TKE 的注意事项（CLB 型 Ingress、私有 DNS）见 [docs/tke.zh-CN.md](docs/tke.zh-CN.md)。
 

@@ -156,6 +156,7 @@ The main values:
 ## Permissions
 
 - The controller only changes `Certificate` objects it owns. When a `Certificate` of the same name exists that this `DomainCertificate` does not own, it is left alone and `CertificateConflict` is reported.
+- cert-manager leaves the Secret in place when a `Certificate` is deleted, so the controller deletes it. It only deletes a Secret that cert-manager marked as belonging to that `DomainCertificate`; other Secrets with the same name are kept.
 - The whole cluster shares one Let's Encrypt account. Every namespace that can create a `DomainCertificate` spends the same rate limit. Use RBAC to decide who may create the resource.
 - Notes for Tencent Kubernetes Engine, including its CLB-backed ingress and Private DNS, are in [docs/tke.zh-CN.md](docs/tke.zh-CN.md) (Chinese).
 

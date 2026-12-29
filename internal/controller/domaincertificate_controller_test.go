@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -19,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	"github.com/JerryZ529/wecert-k8s/api/v1alpha1"
 	"github.com/JerryZ529/wecert-k8s/internal/controller/certmanager"
@@ -418,6 +420,63 @@ func TestReconcileRefusesForeignCertificate(t *testing.T) {
 	_, spec := getCertificate(t, h, dc)
 	if spec.IssuerRef.Name != "someone-elses-issuer" {
 		t.Errorf("foreign Certificate was changed to issuer %q", spec.IssuerRef.Name)
+	}
+}
+
+func TestReconcileAddsFinalizerBeforeIssuing(t *testing.T) {
+	dc := newDomainCertificate(v1alpha1.IssuerPrivate, "example.com")
+	h := newHarness(t, dc, clusterIssuer(privateIssuer, "CA", true, false, ""))
+
+	h.reconcile(t, dc)
+
+	if !controllerutil.ContainsFinalizer(getDomainCertificate(t, h, dc), finalizerName) {
+		t.Errorf("the finalizer %s should be set before the Certificate is created", finalizerName)
+	}
+	if _, err := certmanager.GetCertificate(context.Background(), h.client, testNamespace, testName); err != nil {
+		t.Errorf("the Certificate should still be created: %v", err)
+	}
+}
+
+// deleting returns a DomainCertificate that is being deleted and still carries the finalizer.
+func deleting(dc *v1alpha1.DomainCertificate) *v1alpha1.DomainCertificate {
+	now := metav1.Now()
+	dc.DeletionTimestamp = &now
+	dc.Finalizers = []string{finalizerName}
+	return dc
+}
+
+func TestFinalizeRemovesCertificateAndSecret(t *testing.T) {
+	dc := deleting(newDomainCertificate(v1alpha1.IssuerPrivate, "example.com"))
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name:        "web-tls",
+		Namespace:   testNamespace,
+		Annotations: map[string]string{certificateNameAnnotation: testName},
+	}}
+	h := newHarness(t, dc, clusterIssuer(privateIssuer, "CA", true, false, ""),
+		ownedCertificate(t, dc, desiredCertificateSpec(dc, privateIssuer)), secret)
+
+	h.reconcile(t, dc)
+
+	if _, err := certmanager.GetCertificate(context.Background(), h.client, testNamespace, testName); !apierrors.IsNotFound(err) {
+		t.Errorf("the Certificate should be deleted, err = %v", err)
+	}
+	if _, err := h.client.Get(context.Background(), client.ObjectKeyFromObject(secret), &corev1.Secret{}); !apierrors.IsNotFound(err) {
+		t.Errorf("the Secret cert-manager wrote should be deleted, err = %v", err)
+	}
+	if controllerutil.ContainsFinalizer(getDomainCertificate(t, h, dc), finalizerName) {
+		t.Error("the finalizer should be removed so that the object can go away")
+	}
+}
+
+func TestFinalizeKeepsSecretsItDidNotIssue(t *testing.T) {
+	dc := deleting(newDomainCertificate(v1alpha1.IssuerPrivate, "example.com"))
+	foreign := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "web-tls", Namespace: testNamespace}}
+	h := newHarness(t, dc, foreign)
+
+	h.reconcile(t, dc)
+
+	if _, err := h.client.Get(context.Background(), client.ObjectKeyFromObject(foreign), &corev1.Secret{}); err != nil {
+		t.Errorf("a Secret without the cert-manager annotation must be kept: %v", err)
 	}
 }
 

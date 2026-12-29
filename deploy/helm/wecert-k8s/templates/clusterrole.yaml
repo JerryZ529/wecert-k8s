@@ -34,7 +34,7 @@ rules:
       - patch
       - update
       - watch
-  # The ClusterIssuers are only read, to check that the selected one is Ready.
+  # The controller reads the ClusterIssuers to check that the selected one is Ready.
   - apiGroups:
       - cert-manager.io
     resources:
@@ -43,6 +43,16 @@ rules:
       - get
       - list
       - watch
+  # Deleting a DomainCertificate removes the Secret cert-manager wrote for it.
+  # The controller only deletes a Secret that cert-manager marked as belonging
+  # to that DomainCertificate.
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+      - delete
   - apiGroups:
       - ""
     resources:

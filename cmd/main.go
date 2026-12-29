@@ -25,7 +25,8 @@ func main() {
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "address the health probe endpoints bind to")
 	flag.StringVar(&privateIssuerName, "private-issuer-name", "wecert-private-ca", "ClusterIssuer behind issuer: private")
 	flag.StringVar(&acmeIssuerName, "acme-issuer-name", "wecert-acme", "ClusterIssuer behind issuer: acme")
-	opts := zap.Options{Development: true}
+	// Production logging by default: no stack traces on retries. Pass --zap-devel for verbose logs.
+	opts := zap.Options{}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
