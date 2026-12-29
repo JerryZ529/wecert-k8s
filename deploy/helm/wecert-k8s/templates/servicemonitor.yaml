@@ -13,8 +13,11 @@ metadata:
     {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
+  # A ServiceMonitor selects Services with a label selector, so the labels go
+  # under matchLabels.
   selector:
-    {{- include "wecert-k8s.selectorLabels" . | nindent 4 }}
+    matchLabels:
+      {{- include "wecert-k8s.selectorLabels" . | nindent 6 }}
   endpoints:
     - port: metrics
       path: /metrics
