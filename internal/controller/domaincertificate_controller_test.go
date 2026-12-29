@@ -465,7 +465,7 @@ func TestFinalizeRemovesCertificateAndSecret(t *testing.T) {
 	}
 	// Without the finalizer the object can go away, and the fake client
 	// removes it just like the API server does.
-	if _, err := h.client.Get(context.Background(), client.ObjectKeyFromObject(dc), &v1alpha1.DomainCertificate{}); !apierrors.IsNotFound(err) {
+	if err := h.client.Get(context.Background(), client.ObjectKeyFromObject(dc), &v1alpha1.DomainCertificate{}); !apierrors.IsNotFound(err) {
 		t.Errorf("once the finalizer is removed the DomainCertificate should be gone, err = %v", err)
 	}
 }
