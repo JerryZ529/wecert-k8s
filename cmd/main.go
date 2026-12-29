@@ -63,9 +63,9 @@ func main() {
 		os.Exit(1)
 	}
 	r := &controller.DomainCertificateReconciler{
-		Client:             mgr.GetClient(),
-		Secrets:            secrets,
-		Scheme:             scheme,
+		Client:            mgr.GetClient(),
+		Secrets:           secrets,
+		Scheme:            scheme,
 		PrivateIssuerName: privateIssuerName,
 		ACMEIssuerName:    acmeIssuerName,
 		Recorder:          mgr.GetEventRecorder("wecert-k8s"),
