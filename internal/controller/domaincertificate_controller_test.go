@@ -460,7 +460,7 @@ func TestFinalizeRemovesCertificateAndSecret(t *testing.T) {
 	if _, err := certmanager.GetCertificate(context.Background(), h.client, testNamespace, testName); !apierrors.IsNotFound(err) {
 		t.Errorf("the Certificate should be deleted, err = %v", err)
 	}
-	if _, err := h.client.Get(context.Background(), client.ObjectKeyFromObject(secret), &corev1.Secret{}); !apierrors.IsNotFound(err) {
+	if err := h.client.Get(context.Background(), client.ObjectKeyFromObject(secret), &corev1.Secret{}); !apierrors.IsNotFound(err) {
 		t.Errorf("the Secret cert-manager wrote should be deleted, err = %v", err)
 	}
 	if controllerutil.ContainsFinalizer(getDomainCertificate(t, h, dc), finalizerName) {
@@ -475,7 +475,7 @@ func TestFinalizeKeepsSecretsItDidNotIssue(t *testing.T) {
 
 	h.reconcile(t, dc)
 
-	if _, err := h.client.Get(context.Background(), client.ObjectKeyFromObject(foreign), &corev1.Secret{}); err != nil {
+	if err := h.client.Get(context.Background(), client.ObjectKeyFromObject(foreign), &corev1.Secret{}); err != nil {
 		t.Errorf("a Secret without the cert-manager annotation must be kept: %v", err)
 	}
 }
