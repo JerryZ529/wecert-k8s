@@ -39,7 +39,7 @@ const issuerNotReadyRequeue = 30 * time.Second
 //
 // The permissions this needs:
 //
-// +kubebuilder:rbac:groups=wecert.io,resources=domaincertificates,verbs=get;list;watch
+// +kubebuilder:rbac:groups=wecert.io,resources=domaincertificates,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=wecert.io,resources=domaincertificates/status,verbs=get;patch;update
 // +kubebuilder:rbac:groups=cert-manager.io,resources=certificates,verbs=create;delete;get;list;patch;update;watch
 // +kubebuilder:rbac:groups=cert-manager.io,resources=clusterissuers,verbs=get;list;watch

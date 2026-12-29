@@ -5,6 +5,7 @@ metadata:
   labels:
     {{- include "wecert-k8s.labels" . | nindent 4 }}
 rules:
+  # The controller reads DomainCertificates and adds or removes its finalizer on them.
   - apiGroups:
       - wecert.io
     resources:
@@ -13,6 +14,8 @@ rules:
       - get
       - list
       - watch
+      - patch
+      - update
   - apiGroups:
       - wecert.io
     resources:
