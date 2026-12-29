@@ -185,7 +185,7 @@ The chart creates a Service and a ServiceMonitor for the metrics. Tencent Cloud 
 | `WecertK8sControllerAbsent` | No metrics from the controller | 10m | The controller is not running, or its metrics are not collected. Critical. |
 | `WecertK8sReconcileErrors` | Reconcile errors in the last 30 minutes | 30m | The controller keeps failing. Check its log. |
 
-The steps for Tencent Cloud Prometheus are in [docs/observability.zh-CN.md](docs/observability.zh-CN.md) (Chinese).
+The steps for Tencent Cloud Prometheus are in [docs/observability.zh-CN.md](docs/observability.zh-CN.md) (Chinese). What is left for the operator to do after the deployment is listed in [docs/next-steps.zh-CN.md](docs/next-steps.zh-CN.md) (Chinese).
 
 ## Console
 

@@ -185,7 +185,7 @@ chart 创建了指标 Service 和 ServiceMonitor。在腾讯云 Prometheus 中�
 | `WecertK8sControllerAbsent` | 没有控制器的指标 | 10 分钟 | 控制器没有运行，或者指标没有被采集。严重级别。 |
 | `WecertK8sReconcileErrors` | 30 分钟内出现调和错误 | 30 分钟 | 控制器反复出错，查看日志。 |
 
-对接腾讯云 Prometheus 的步骤见 [docs/observability.zh-CN.md](docs/observability.zh-CN.md)。
+对接腾讯云 Prometheus 的步骤见 [docs/observability.zh-CN.md](docs/observability.zh-CN.md)。部署完成后需要你来完成的事项，记录在 [docs/next-steps.zh-CN.md](docs/next-steps.zh-CN.md)。
 
 ## Console
 
