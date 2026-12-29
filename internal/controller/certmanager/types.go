@@ -72,6 +72,7 @@ type CAIssuer struct {
 // ACMEIssuer mirrors the fields of spec.acme that wecert-k8s reads.
 type ACMEIssuer struct {
 	Server  string            `json:"server"`
+	Email   string            `json:"email,omitempty"`
 	Profile string            `json:"profile,omitempty"`
 	Solvers []ChallengeSolver `json:"solvers,omitempty"`
 }
@@ -208,6 +209,7 @@ func SetCertificateSpec(u *unstructured.Unstructured, spec CertificateSpec) erro
 // CertificateStatus mirrors the fields of a Certificate status that wecert-k8s reads.
 type CertificateStatus struct {
 	Conditions      []Condition `json:"conditions,omitempty"`
+	NotBefore       string      `json:"notBefore,omitempty"`
 	NotAfter        string      `json:"notAfter,omitempty"`
 	RenewalTime     string      `json:"renewalTime,omitempty"`
 	LastFailureTime string      `json:"lastFailureTime,omitempty"`

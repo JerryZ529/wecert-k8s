@@ -45,3 +45,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}
 {{- end -}}
+
+{{/* Checks the values that would otherwise fail in a confusing way. */}}
+{{- define "wecert-k8s.validate" -}}
+{{- if and .Values.console.enabled (lt (len .Values.console.token) 16) -}}
+{{- fail "console.token must have at least 16 characters when console.enabled is true. Generate one with: openssl rand -hex 32" -}}
+{{- end -}}
+{{- end -}}

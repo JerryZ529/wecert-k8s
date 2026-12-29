@@ -152,11 +152,119 @@ The main values:
 | `acme.profile` | empty, which is `classic` | The Let's Encrypt certificate profile: `tlsserver` or `shortlived`. See [docs/lets-encrypt.zh-CN.md](docs/lets-encrypt.zh-CN.md) (Chinese). |
 | `acme.solvers` | DNS-01 through the DNSPod webhook | The ACME solvers. Must match the webhook installed in the cluster. |
 | `certManagerNamespace` | `cert-manager` | The namespace cert-manager is installed in. The root CA Secret is created there. |
+| `metrics.serviceMonitor` | enabled, every 30s | The ServiceMonitor of the controller's metrics. It is created only when the cluster has the `monitoring.coreos.com` API. `labels` let a Prometheus instance select it. |
+| `metrics.certManagerServiceMonitor.enabled` | `true` | Whether the metrics cert-manager exposes on port 9402 are collected too. |
+| `prometheusRule` | enabled | The alert rules, as a PrometheusRule. Also created only when the cluster has the `monitoring.coreos.com` API. |
+| `console.enabled`, `console.token` | disabled | The console. Enabling it requires a token of at least 16 characters. |
+
+## Metrics and alerts
+
+The controller serves Prometheus metrics on port 8080 of its container, at `/metrics`.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `wecert_k8s_domaincertificate_ready` | Gauge | `namespace`, `name`, `issuer`, `reason` | 1 when the DomainCertificate is Ready. `reason` is the reason of the Ready condition. |
+| `wecert_k8s_domaincertificate_not_before_timestamp_seconds` | Gauge | `namespace`, `name`, `issuer` | Start of the certificate's validity. Absent until the certificate is issued. |
+| `wecert_k8s_domaincertificate_not_after_timestamp_seconds` | Gauge | `namespace`, `name`, `issuer` | Expiry of the certificate. Absent until the certificate is issued. |
+| `wecert_k8s_domaincertificate_renewal_timestamp_seconds` | Gauge | `namespace`, `name`, `issuer` | The time at which cert-manager plans to renew the certificate. |
+| `wecert_k8s_issuer_ready` | Gauge | `issuer`, `kind` | Whether the ClusterIssuer is Ready. `kind` is `private` or `acme`. 0 when the issuer does not exist. |
+| `wecert_k8s_build_info` | Gauge | `version` | The version of the controller. The value is always 1. |
+
+The controller-runtime metrics are served as well, for example `controller_runtime_reconcile_errors_total` and the reconcile duration.
+
+The chart creates a Service and a ServiceMonitor for the metrics. Tencent Cloud Prometheus collects them once its instance is associated with the cluster. The alert rules are created as a PrometheusRule. The same rules are in `deploy/prometheus/wecert-k8s-alerts.yaml` for environments that do not use PrometheusRule.
+
+| Alert | Fires when | For | Meaning and what to do |
+|---|---|---|---|
+| `WecertK8sDomainCertificateRefused` | Not Ready for a reason other than `Issuing` | 15m | The request was refused. Change the DomainCertificate or the issuer. |
+| `WecertK8sDomainCertificateStuckIssuing` | Issuing all the time | 1h | cert-manager has not managed to issue the certificate. |
+| `WecertK8sDomainCertificateExpiring` | Less than a quarter of the lifetime is left | 30m | The certificate expires soon and has not been renewed. |
+| `WecertK8sDomainCertificateRenewalOverdue` | Six hours past the planned renewal time | 30m | The renewal did not happen when it was planned. |
+| `WecertK8sDomainCertificateExpired` | Past the expiry time | now | The certificate has expired. Critical. |
+| `WecertK8sIssuerNotReady` | An issuer is not Ready | 15m | The ClusterIssuer is unusable or missing. |
+| `WecertK8sControllerAbsent` | No metrics from the controller | 10m | The controller is not running, or its metrics are not collected. Critical. |
+| `WecertK8sReconcileErrors` | Reconcile errors in the last 30 minutes | 30m | The controller keeps failing. Check its log. |
+
+The steps for Tencent Cloud Prometheus are in [docs/observability.zh-CN.md](docs/observability.zh-CN.md) (Chinese).
+
+## Console
+
+The console is a page built into the controller for viewing and managing certificates. It is served inside the cluster only, protected by a token, and reached through a port-forward.
+
+1. Generate a token of at least 16 characters and set it in the values:
+
+   ```yaml
+   console:
+     enabled: true
+     token: "<the output of openssl rand -hex 32>"
+   ```
+
+   Anyone who has the token can read the inventory of certificates in the cluster and create and delete DomainCertificates. Treat it as a credential.
+
+2. Run `make install`, then forward the port:
+
+   ```bash
+   kubectl port-forward -n wecert-system svc/wecert-k8s-console 8082:8082
+   ```
+
+3. Open `http://127.0.0.1:8082/console` in a browser and enter the token.
+
+The page shows:
+
+- The state of the issuers: whether the private CA and ACME are Ready, and the ACME server, profile and solvers.
+- The list of certificates, with search and filters by namespace, issuer and status.
+- The details of a certificate: its state, its names, the certificate in the Secret (issuer, validity, serial) and its events. The private key is never read.
+- Creating and deleting a DomainCertificate, and downloading the root CA.
+
+The page is written in Chinese.
+
+A snapshot of the page works offline:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:8082/console?snapshot=1' -o console.html
+```
+
+Every API request carries the token as `Authorization: Bearer <token>` or `X-Wecert-Token`:
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/inventory` | Every certificate and the state of the issuers. |
+| GET | `/api/domaincertificates/{namespace}/{name}` | The details of one certificate. |
+| POST | `/api/domaincertificates` | Create a DomainCertificate. |
+| DELETE | `/api/domaincertificates/{namespace}/{name}` | Delete a DomainCertificate. |
+| GET | `/api/root-ca` | The private root CA as PEM. |
+
+## Logging
+
+The controller writes JSON logs to stdout. Each line has the time, the level and the message, with identifying fields such as `domaincertificate`, `namespace` and `issuer`.
+
+A line is written when:
+
+- The cert-manager Certificate is created or updated, and when it and its Secret are removed on deletion.
+- The status or the reason of the Ready condition changes. The line has the previous reason, the new one and the message. An unchanged state is not logged again.
+- A reconciliation fails.
+- The console handles a request: method, path, status and duration. The token never appears in the log.
+
+To see every reconciliation while investigating, raise the log level and install again:
+
+```yaml
+extraArgs:
+  - --zap-log-level=debug
+```
+
+To read the recent lines:
+
+```bash
+kubectl logs -n wecert-system deploy/wecert-k8s --since=1h | grep status
+```
+
+On TKE the container's stdout can be collected by the log service CLS. Turn on log collection for the cluster and include the `wecert-system` namespace, and the lines can be searched by their JSON fields.
 
 ## Permissions
 
 - The controller only changes `Certificate` objects it owns. When a `Certificate` of the same name exists that this `DomainCertificate` does not own, it is left alone and `CertificateConflict` is reported.
 - cert-manager leaves the Secret in place when a `Certificate` is deleted, so the controller deletes it. It only deletes a Secret that cert-manager marked as belonging to that `DomainCertificate`; other Secrets with the same name are kept.
+- The console works through the controller's service account: it reads the certificates in Secrets and the events, and it creates and deletes DomainCertificates. It never reads a private key.
 - The whole cluster shares one Let's Encrypt account. Every namespace that can create a `DomainCertificate` spends the same rate limit. Use RBAC to decide who may create the resource.
 - Notes for Tencent Kubernetes Engine, including its CLB-backed ingress and Private DNS, are in [docs/tke.zh-CN.md](docs/tke.zh-CN.md) (Chinese).
 
@@ -172,10 +280,11 @@ make build           # build the controller into bin/manager
 make test            # unit tests
 make manifests       # generate the CRD and deepcopy code, and copy the CRD into the chart
 make helm-lint       # lint and render the chart
+make alerts          # render the alert rules of the chart into a plain rules file
 make test-envtest    # integration test; set KUBEBUILDER_ASSETS first
 ```
 
-After changing `api/v1alpha1`, run `make manifests` and commit the generated files.
+After changing `api/v1alpha1`, run `make manifests` and commit the generated files. To change an alert, edit `templates/prometheusrule.yaml` in the chart, run `make alerts` and commit the generated file.
 
 ## License
 

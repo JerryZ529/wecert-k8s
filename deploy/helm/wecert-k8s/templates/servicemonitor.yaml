@@ -1,0 +1,53 @@
+{{- $hasMonitoring := .Capabilities.APIVersions.Has "monitoring.coreos.com/v1" }}
+{{- if and .Values.metrics.serviceMonitor.enabled $hasMonitoring }}
+# Collects the controller's metrics: the wecert_k8s_ series about every
+# DomainCertificate and issuer, and the controller-runtime series.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "wecert-k8s.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wecert-k8s.labels" . | nindent 4 }}
+    {{- with .Values.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    {{- include "wecert-k8s.selectorLabels" . | nindent 4 }}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ .Values.metrics.serviceMonitor.interval }}
+{{- end }}
+{{- if and .Values.metrics.certManagerServiceMonitor.enabled $hasMonitoring }}
+---
+# Collects what cert-manager exposes about every Certificate, including the
+# ACME requests it makes.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "wecert-k8s.fullname" . }}-cert-manager
+  namespace: {{ .Values.certManagerNamespace }}
+  labels:
+    {{- include "wecert-k8s.labels" . | nindent 4 }}
+    {{- with .Values.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  # The three Services of a Helm installation of cert-manager. A ServiceMonitor
+  # skips an endpoint whose port name a Service does not have, so listing both
+  # names covers all of them.
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [cert-manager, cainjector, webhook]
+  endpoints:
+    - port: http-metrics
+      path: /metrics
+      interval: {{ .Values.metrics.serviceMonitor.interval }}
+    - port: metrics
+      path: /metrics
+      interval: {{ .Values.metrics.serviceMonitor.interval }}
+{{- end }}

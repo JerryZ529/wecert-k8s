@@ -5,17 +5,20 @@ metadata:
   labels:
     {{- include "wecert-k8s.labels" . | nindent 4 }}
 rules:
-  # The controller reads DomainCertificates and adds or removes its finalizer on them.
+  # The controller reads DomainCertificates, manages its finalizer on them, and
+  # the console creates and deletes them.
   - apiGroups:
       - wecert.io
     resources:
       - domaincertificates
     verbs:
+      - create
+      - delete
       - get
       - list
-      - watch
       - patch
       - update
+      - watch
   - apiGroups:
       - wecert.io
     resources:
@@ -56,10 +59,14 @@ rules:
     verbs:
       - get
       - delete
+  # The controller emits events on DomainCertificates. The console lists the
+  # events of the cluster, and lists are needed for that.
   - apiGroups:
       - ""
     resources:
       - events
     verbs:
       - create
+      - get
+      - list
       - patch

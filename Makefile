@@ -21,7 +21,7 @@ VALUES_FILE ?=
 
 export CGO_ENABLED := 0
 
-.PHONY: help build test vet fmt manifests manifests-check helm-lint install-cert-manager install uninstall docker-build clean
+.PHONY: help build test test-envtest vet fmt manifests manifests-check helm-lint alerts alerts-check install-cert-manager install uninstall docker-build clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-22s %s\n", $$1, $$2}'
@@ -39,7 +39,7 @@ vet: ## Run go vet
 	$(GO) vet ./...
 
 fmt: ## Format all Go sources
-	gofmt -w ./cmd ./api ./internal
+	gofmt -w ./cmd ./api ./hack ./internal
 
 manifests: ## Generate the CRD and deepcopy code, and copy the CRD into the chart
 	$(GO) run sigs.k8s.io/controller-tools/cmd/controller-gen crd paths="./api/..." output:crd:artifacts:config=config/crd/bases
@@ -54,6 +54,22 @@ helm-lint: ## Lint the chart and render it with example values
 	helm lint $(CHART) --set acme.email=ops@example.com
 	helm template wecert-k8s $(CHART) --namespace wecert-system --set acme.email=ops@example.com > /dev/null
 	helm template wecert-k8s $(CHART) --namespace wecert-system --set acme.enabled=false > /dev/null
+	helm template wecert-k8s $(CHART) --namespace wecert-system --set acme.email=ops@example.com \
+		--set console.enabled=true --set console.token=0123456789abcdef0123456789abcdef > /dev/null
+	# The console cannot be enabled without a token of 16 characters.
+	! helm template wecert-k8s $(CHART) --namespace wecert-system --set acme.email=ops@example.com \
+		--set console.enabled=true > /dev/null 2>&1
+
+ALERTS := deploy/prometheus/wecert-k8s-alerts.yaml
+
+alerts: ## Render the alert rules of the chart into a plain Prometheus rules file
+	@mkdir -p $(dir $(ALERTS))
+	helm template wecert-k8s $(CHART) --namespace wecert-system --api-versions monitoring.coreos.com/v1 \
+		--set acme.enabled=false --show-only templates/prometheusrule.yaml \
+		| $(GO) run ./hack/extract-alerts > $(ALERTS)
+
+alerts-check: alerts ## Fail when the rendered alert rules are out of date
+	git diff --exit-code -- $(ALERTS)
 
 install-cert-manager: ## Install or upgrade cert-manager with its CRDs
 	helm upgrade --install cert-manager oci://quay.io/jetstack/charts/cert-manager \

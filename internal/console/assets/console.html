@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wecert-k8s Console</title>
+<style>
+:root { color-scheme: light dark;
+  --bg:#f6f7f9; --panel:#fff; --text:#1b1f24; --muted:#5b6572; --border:#dfe3e8;
+  --ok:#1a7f4b; --ok-bg:#e6f4ec; --warn:#8a5200; --warn-bg:#fff4e0; --bad:#b42318; --bad-bg:#feeceb; --accent:#1f5fbf; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg:#0f1216; --panel:#171b21; --text:#e6e9ee; --muted:#9aa3af; --border:#2a3038;
+  --ok:#5fd08a; --ok-bg:#12351f; --warn:#f0b860; --warn-bg:#3a2a0c; --bad:#ff8a80; --bad-bg:#411814; --accent:#6ea8ff; } }
+:root[data-theme="dark"] {
+  --bg:#0f1216; --panel:#171b21; --text:#e6e9ee; --muted:#9aa3af; --border:#2a3038;
+  --ok:#5fd08a; --ok-bg:#12351f; --warn:#f0b860; --warn-bg:#3a2a0c; --bad:#ff8a80; --bad-bg:#411814; --accent:#6ea8ff; }
+* { box-sizing:border-box; }
+body { margin:0; font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
+header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:2; }
+h1 { font-size:16px; margin:0; }
+h1 span { color:var(--muted); font-weight:400; font-size:13px; margin-left:8px; }
+main { padding:20px; max-width:1400px; margin:0 auto; }
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px; margin-bottom:20px; }
+.card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:14px 16px; }
+.card h2 { font-size:14px; margin:0 0 8px; display:flex; justify-content:space-between; gap:8px; }
+.card dl { margin:0; display:grid; grid-template-columns:auto 1fr; gap:2px 10px; font-size:13px; }
+.card dt { color:var(--muted); }
+.card dd { margin:0; word-break:break-all; }
+.badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; font-weight:600; white-space:nowrap; }
+.badge.ok { color:var(--ok); background:var(--ok-bg); }
+.badge.warn { color:var(--warn); background:var(--warn-bg); }
+.badge.bad { color:var(--bad); background:var(--bad-bg); }
+.toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
+.toolbar input, .toolbar select, .field input, .field select, .field textarea, #token-bar input {
+  font:inherit; padding:6px 8px; border:1px solid var(--border); border-radius:6px; background:var(--panel); color:var(--text); }
+.toolbar input[type=search] { min-width:220px; }
+.toolbar a { color:var(--accent); text-decoration:none; padding:6px 4px; }
+button { font:inherit; padding:6px 12px; border:1px solid var(--border); border-radius:6px; background:var(--panel); color:var(--text); cursor:pointer; }
+button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+button.danger { color:var(--bad); }
+button:disabled { opacity:.5; cursor:not-allowed; }
+table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); border-radius:8px; overflow:hidden; }
+th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
+th { font-weight:600; color:var(--muted); font-size:12px; white-space:nowrap; }
+tr:last-child td { border-bottom:none; }
+tbody tr[data-ns] { cursor:pointer; }
+tbody tr[data-ns]:hover { background:rgba(127,127,127,.08); }
+td.names { color:var(--muted); font-size:12px; max-width:340px; word-break:break-all; }
+.muted { color:var(--muted); }
+.hidden { display:none !important; }
+.spacer { flex:1; }
+.drawer { position:fixed; top:0; right:0; bottom:0; width:min(560px,100%); background:var(--panel); border-left:1px solid var(--border); box-shadow:0 0 24px rgba(0,0,0,.25); padding:20px; overflow:auto; z-index:3; }
+.drawer h2 { margin:0 0 4px; font-size:16px; word-break:break-all; }
+dl.kv { display:grid; grid-template-columns:110px 1fr; gap:4px 10px; margin:12px 0; }
+dl.kv dt { color:var(--muted); }
+dl.kv dd { margin:0; word-break:break-all; }
+section.block { margin-top:16px; padding-top:12px; border-top:1px solid var(--border); }
+h3 { font-size:14px; margin:0 0 8px; }
+.events { list-style:none; padding:0; margin:0; }
+.events li { margin-bottom:6px; font-size:13px; }
+.events .when { color:var(--muted); margin-right:6px; font-size:12px; }
+dialog { border:1px solid var(--border); border-radius:8px; background:var(--panel); color:var(--text); width:min(520px,100%); padding:20px; }
+dialog::backdrop { background:rgba(0,0,0,.45); }
+.field { display:grid; gap:4px; margin-bottom:12px; }
+.field label { color:var(--muted); font-size:13px; }
+.notice { padding:10px 14px; border-radius:6px; margin-bottom:14px; background:var(--warn-bg); color:var(--warn); }
+.error { color:var(--bad); min-height:1.2em; }
+#token-bar { display:flex; gap:6px; }
+#token-bar input { min-width:240px; }
+@media (max-width: 720px) { .hide-small { display:none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>wecert-k8s <span>证书管理</span></h1>
+  <span id="snapshot-banner" class="badge warn hidden">静态快照</span>
+  <span id="refreshed" class="muted"></span>
+  <span class="spacer"></span>
+  <form id="token-bar" class="hidden">
+    <input id="token" type="password" placeholder="访问令牌" autocomplete="off">
+    <button type="submit">连接</button>
+  </form>
+  <button id="disconnect" class="hidden">断开</button>
+  <button id="theme" title="切换浅色或深色主题">主题</button>
+</header>
+<main>
+  <div id="connect-hint" class="notice hidden">请输入访问令牌。令牌配置在 wecert-k8s chart 的 <code>console.token</code> 中。</div>
+  <p id="error" class="error"></p>
+  <section id="issuers" class="cards"></section>
+  <section>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="搜索域名、名称或命名空间">
+      <select id="filter-ns"><option value="">全部命名空间</option></select>
+      <select id="filter-issuer"><option value="">全部签发器</option><option value="private">私有 CA</option><option value="acme">Let&rsquo;s Encrypt</option></select>
+      <select id="filter-status"><option value="">全部状态</option><option value="ready">已就绪</option><option value="notready">未就绪</option></select>
+      <span class="spacer"></span>
+      <a id="rootca" href="#" class="hide-small">下载根证书</a>
+      <button id="create" class="primary" disabled>新建证书</button>
+    </div>
+    <table>
+      <thead>
+        <tr><th>名称</th><th>签发器</th><th>状态</th><th class="hide-small">Secret</th><th class="hide-small">到期时间</th><th class="hide-small">计划续期</th><th>域名</th></tr>
+      </thead>
+      <tbody id="certificates"></tbody>
+    </table>
+  </section>
+</main>
+
+<aside id="detail" class="drawer hidden" aria-hidden="true">
+  <button id="close-detail" class="muted">关闭</button>
+  <h2 id="detail-title"></h2>
+  <p id="detail-subtitle" class="muted"></p>
+  <div id="detail-body"></div>
+  <button id="delete" class="danger" disabled>删除</button>
+</aside>
+
+<dialog id="create-dialog">
+  <form id="create-form" method="dialog">
+    <h2>新建证书</h2>
+    <div class="field"><label>命名空间</label><input id="c-namespace" required placeholder="default"></div>
+    <div class="field"><label>名称</label><input id="c-name" required placeholder="example-com"></div>
+    <div class="field"><label>域名（每行一个）</label><textarea id="c-dns" rows="3" required placeholder="www.example.com"></textarea></div>
+    <div class="field"><label>签发器</label><select id="c-issuer"><option value="private">私有 CA</option><option value="acme">Let&rsquo;s Encrypt</option></select></div>
+    <div class="field"><label>Secret 名称（可选）</label><input id="c-secret" placeholder="默认为“名称-tls”"></div>
+    <div class="field"><label>用途（可选）</label><select id="c-usage"><option value="">服务器证书</option><option value="client auth">客户端证书（仅私有 CA）</option></select></div>
+    <p id="create-error" class="error"></p>
+    <div style="text-align:right"><button type="button" id="create-cancel">取消</button> <button type="submit" class="primary">创建</button></div>
+  </form>
+</dialog>
+
+<script>
+(() => {
+  'use strict';
+  // The server replaces this with the current data for a snapshot.
+  const SNAPSHOT = __WECERT_SNAPSHOT__;
+  const $ = (id) => document.getElementById(id);
+  const TOKEN_KEY = 'wecert-k8s.token';
+  const state = { inventory: null, selected: null };
+
+  const esc = (text) => String(text == null ? '' : text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (value) => value ? value.replace('T', ' ').replace(/:\d\dZ$/, ' UTC') : '—';
+  const rel = (value) => {
+    if (!value) return '';
+    const days = Math.round((new Date(value) - Date.now()) / 86400000);
+    return days >= 0 ? days + ' 天后' : (-days) + ' 天前';
+  };
+  const issuerName = (issuer) => issuer === 'acme' ? 'Let\u2019s Encrypt' : '私有 CA';
+  const badge = (c) => c.ready ? '<span class="badge ok">READY</span>'
+    : (c.reason === 'Issuing' ? '<span class="badge warn">签发中</span>' : '<span class="badge bad">未就绪</span>');
+
+  const token = () => sessionStorage.getItem(TOKEN_KEY) || '';
+
+  async function api(path, init) {
+    const headers = Object.assign({}, (init && init.headers) || {}, { Authorization: 'Bearer ' + token() });
+    const response = await fetch(path, Object.assign({}, init, { headers }));
+    if (response.status === 401) {
+      sessionStorage.removeItem(TOKEN_KEY);
+      throw new Error('令牌无效，请重新输入。');
+    }
+    return response;
+  }
+
+  async function apiJSON(path, init) {
+    const response = await api(path, init);
+    if (!response.ok) {
+      let message = response.statusText;
+      try { const body = await response.json(); if (body.error) message = body.error; } catch (e) { /* keep the status text */ }
+      throw new Error(message);
+    }
+    return response.status === 204 ? null : response.json();
+  }
+
+  const showError = (message) => { $('error').textContent = message || ''; };
+
+  function showConnect() {
+    $('token-bar').classList.remove('hidden');
+    $('connect-hint').classList.remove('hidden');
+    $('disconnect').classList.add('hidden');
+    $('create').disabled = true;
+  }
+
+  async function load() {
+    if (SNAPSHOT) { render(SNAPSHOT.inventory, SNAPSHOT.generatedAt); return; }
+    if (!token()) { showConnect(); return; }
+    try {
+      const data = await apiJSON('/api/inventory');
+      render(data, data.generatedAt);
+      showError('');
+    } catch (error) {
+      showError(error.message);
+      showConnect();
+    }
+  }
+
+  function render(data, generatedAt) {
+    state.inventory = data;
+    $('token-bar').classList.add('hidden');
+    $('connect-hint').classList.add('hidden');
+    $('create').disabled = !!SNAPSHOT;
+    if (SNAPSHOT) {
+      $('snapshot-banner').classList.remove('hidden');
+      $('refreshed').textContent = '快照生成于 ' + fmt(generatedAt);
+    } else {
+      $('disconnect').classList.remove('hidden');
+      $('refreshed').textContent = '更新于 ' + fmt(generatedAt);
+    }
+    renderIssuers(data);
+    renderFilters(data);
+    $('rootca').classList.toggle('hidden', !(data.rootCa && data.rootCa.available));
+    renderTable();
+  }
+
+  function renderIssuers(data) {
+    $('issuers').innerHTML = (data.issuers || []).map((issuer) => `
+      <div class="card">
+        <h2>${esc(issuerName(issuer.kind))} ${issuer.ready ? '<span class="badge ok">READY</span>' : '<span class="badge bad">未就绪</span>'}</h2>
+        <dl>
+          <dt>ClusterIssuer</dt><dd>${esc(issuer.name)}</dd>
+          <dt>类型</dt><dd>${esc(issuer.type)}</dd>
+          ${issuer.server ? `<dt>ACME</dt><dd>${esc(issuer.server)}</dd>` : ''}
+          ${issuer.profile ? `<dt>Profile</dt><dd>${esc(issuer.profile)}</dd>` : ''}
+          ${issuer.solvers && issuer.solvers.length ? `<dt>验证方式</dt><dd>${esc(issuer.solvers.join(', '))}</dd>` : ''}
+          ${data.rootCa && data.rootCa.available && issuer.kind === 'private' ? `<dt>根证书</dt><dd>有效期至 ${esc(fmt(data.rootCa.notAfter))}</dd>` : ''}
+          <dt>说明</dt><dd>${esc(issuer.message || '')}</dd>
+        </dl>
+      </div>`).join('');
+  }
+
+  function renderFilters(data) {
+    const namespaces = [...new Set((data.domainCertificates || []).map((c) => c.namespace))].sort();
+    const current = $('filter-ns').value;
+    $('filter-ns').innerHTML = '<option value="">全部命名空间</option>'
+      + namespaces.map((n) => `<option value="${esc(n)}"${n === current ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  }
+
+  function visible() {
+    const query = $('search').value.trim().toLowerCase();
+    const all = (state.inventory && state.inventory.domainCertificates) || [];
+    return all.filter((c) =>
+      (!$('filter-ns').value || c.namespace === $('filter-ns').value)
+      && (!$('filter-issuer').value || c.issuer === $('filter-issuer').value)
+      && (!$('filter-status').value || ($('filter-status').value === 'ready') === c.ready)
+      && (!query || [c.name, c.namespace, c.secretName, c.reason].concat(c.dnsNames).join(' ').toLowerCase().includes(query)));
+  }
+
+  function renderTable() {
+    const rows = visible().map((c) => `
+      <tr data-ns="${esc(c.namespace)}" data-name="${esc(c.name)}">
+        <td>${esc(c.namespace)} / <strong>${esc(c.name)}</strong></td>
+        <td>${esc(issuerName(c.issuer))}</td>
+        <td>${badge(c)} <span class="muted">${esc(c.reason)}</span></td>
+        <td class="hide-small">${esc(c.secretName)}</td>
+        <td class="hide-small">${esc(fmt(c.notAfter))}${c.notAfter ? `<div class="muted">${esc(rel(c.notAfter))}</div>` : ''}</td>
+        <td class="hide-small">${esc(fmt(c.renewalTime))}</td>
+        <td class="names">${esc(c.dnsNames.join(', '))}</td>
+      </tr>`);
+    $('certificates').innerHTML = rows.join('') || '<tr><td colspan="7" class="muted">没有符合条件的证书。</td></tr>';
+  }
+
+  async function openDetail(namespace, name) {
+    try {
+      const detail = await apiJSON(`/api/domaincertificates/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`);
+      state.selected = detail;
+      $('detail-title').textContent = detail.namespace + ' / ' + detail.name;
+      $('detail-subtitle').textContent = detail.dnsNames.join(', ');
+      const cert = detail.certificate;
+      const events = (detail.events || []).map((event) =>
+        `<li><span class="when">${esc(fmt(event.lastTimestamp))} ${esc(event.objectKind)}</span><strong>${esc(event.reason)}</strong> ${esc(event.message)}</li>`).join('');
+      $('detail-body').innerHTML = `
+        <dl class="kv">
+          <dt>状态</dt><dd>${badge(detail)} ${esc(detail.reason)}${detail.message ? ' — ' + esc(detail.message) : ''}</dd>
+          <dt>签发器</dt><dd>${esc(issuerName(detail.issuer))}（${esc(detail.issuerName)}）</dd>
+          <dt>Secret</dt><dd>${esc(detail.secretName)}${detail.secretPresent ? '' : '（尚未生成）'}</dd>
+          <dt>域名</dt><dd>${esc(detail.dnsNames.join(', '))}</dd>
+          ${detail.usages && detail.usages.length ? `<dt>用途</dt><dd>${esc(detail.usages.join(', '))}</dd>` : ''}
+          <dt>到期时间</dt><dd>${esc(fmt(detail.notAfter))}</dd>
+          <dt>计划续期</dt><dd>${esc(fmt(detail.renewalTime))}</dd>
+          ${detail.lastFailureTime ? `<dt>最近失败</dt><dd>${esc(fmt(detail.lastFailureTime))}</dd>` : ''}
+          <dt>创建时间</dt><dd>${esc(fmt(detail.createdAt))}</dd>
+        </dl>
+        ${cert ? `<section class="block"><h3>已签发的证书</h3><dl class="kv">
+          <dt>签发者</dt><dd>${esc(cert.issuer)}</dd>
+          <dt>使用者</dt><dd>${esc(cert.subject)}</dd>
+          <dt>域名</dt><dd>${esc(cert.dnsNames.join(', '))}</dd>
+          <dt>有效期</dt><dd>${esc(fmt(cert.notBefore))} 至 ${esc(fmt(cert.notAfter))}</dd>
+          <dt>序列号</dt><dd>${esc(cert.serial)}</dd>
+        </dl></section>` : ''}
+        <section class="block"><h3>事件</h3><ul class="events">${events || '<li class="muted">没有事件。</li>'}</ul></section>`;
+      $('delete').disabled = !!SNAPSHOT;
+      $('detail').classList.remove('hidden');
+      $('detail').setAttribute('aria-hidden', 'false');
+    } catch (error) {
+      showError(error.message);
+    }
+  }
+
+  function closeDetail() {
+    $('detail').classList.add('hidden');
+    $('detail').setAttribute('aria-hidden', 'true');
+    state.selected = null;
+  }
+
+  $('token-bar').addEventListener('submit', (event) => {
+    event.preventDefault();
+    sessionStorage.setItem(TOKEN_KEY, $('token').value.trim());
+    $('token').value = '';
+    load();
+  });
+  $('disconnect').addEventListener('click', () => { sessionStorage.removeItem(TOKEN_KEY); location.reload(); });
+  ['search', 'filter-ns', 'filter-issuer', 'filter-status'].forEach((id) => $(id).addEventListener('input', renderTable));
+  $('certificates').addEventListener('click', (event) => {
+    const row = event.target.closest('tr[data-ns]');
+    if (row) openDetail(row.dataset.ns, row.dataset.name);
+  });
+  $('close-detail').addEventListener('click', closeDetail);
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeDetail(); });
+
+  $('create').addEventListener('click', () => { if (!SNAPSHOT) $('create-dialog').showModal(); });
+  $('create-cancel').addEventListener('click', () => $('create-dialog').close());
+  $('create-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    $('create-error').textContent = '';
+    const body = {
+      namespace: $('c-namespace').value.trim(),
+      name: $('c-name').value.trim(),
+      dnsNames: $('c-dns').value.split(/\s+/).map((s) => s.trim()).filter(Boolean),
+      issuer: $('c-issuer').value,
+      secretName: $('c-secret').value.trim(),
+      usages: $('c-usage').value ? [$('c-usage').value] : []
+    };
+    if (!body.namespace || !body.name || !body.dnsNames.length) {
+      $('create-error').textContent = '请填写命名空间、名称和至少一个域名。';
+      return;
+    }
+    try {
+      await apiJSON('/api/domaincertificates', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      $('create-dialog').close();
+      $('create-form').reset();
+      showError('');
+      await load();
+    } catch (error) {
+      $('create-error').textContent = error.message;
+    }
+  });
+
+  $('delete').addEventListener('click', async () => {
+    const detail = state.selected;
+    if (!detail) return;
+    if (!confirm(`删除 ${detail.namespace} / ${detail.name}？它的 Certificate 和 Secret 也会一并删除。`)) return;
+    try {
+      await apiJSON(`/api/domaincertificates/${encodeURIComponent(detail.namespace)}/${encodeURIComponent(detail.name)}`, { method: 'DELETE' });
+      closeDetail();
+      await load();
+    } catch (error) {
+      showError(error.message);
+    }
+  });
+
+  $('rootca').addEventListener('click', async (event) => {
+    event.preventDefault();
+    try {
+      const response = await api('/api/root-ca');
+      if (!response.ok) throw new Error('根证书不存在。');
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'wecert-root-ca.crt';
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      showError(error.message);
+    }
+  });
+
+  const savedTheme = localStorage.getItem('wecert-k8s.theme');
+  if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+  $('theme').addEventListener('click', () => {
+    const dark = document.documentElement.dataset.theme
+      ? document.documentElement.dataset.theme === 'light'
+      : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const next = dark ? 'dark' : 'light';
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem('wecert-k8s.theme', next);
+  });
+
+  load();
+  if (!SNAPSHOT) setInterval(load, 60000);
+})();
+</script>
+</body>
+</html>

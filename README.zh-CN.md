@@ -152,11 +152,118 @@ kubectl get secret wecert-root-ca -n cert-manager \
 | `acme.profile` | 空，即 `classic` | Let's Encrypt 的证书 profile，可选 `tlsserver` 或 `shortlived`。详见 [docs/lets-encrypt.zh-CN.md](docs/lets-encrypt.zh-CN.md)。 |
 | `acme.solvers` | DNS-01 加 DNSPod webhook | ACME 验证方式。必须与集群中安装的 webhook 匹配。 |
 | `certManagerNamespace` | `cert-manager` | cert-manager 所在的命名空间。根 CA 的 Secret 保存在这里。 |
+| `metrics.serviceMonitor` | 启用，间隔 30 秒 | 控制器指标的 ServiceMonitor。只有集群中存在 `monitoring.coreos.com` API 时才会创建。`labels` 用于让 Prometheus 实例选中它。 |
+| `metrics.certManagerServiceMonitor.enabled` | `true` | 是否同时采集 cert-manager 在 9402 端口暴露的指标。 |
+| `prometheusRule` | 启用 | 告警规则，同样只在集群中存在 `monitoring.coreos.com` API 时创建。 |
+| `console.enabled`、`console.token` | 关闭 | Console。开启时必须提供至少 16 个字符的 token。 |
+
+## 监控与告警
+
+控制器在容器的 8080 端口暴露 Prometheus 指标，路径是 `/metrics`。
+
+| 指标 | 类型 | 标签 | 含义 |
+|---|---|---|---|
+| `wecert_k8s_domaincertificate_ready` | Gauge | `namespace`、`name`、`issuer`、`reason` | `Ready` 为 True 时是 1。`reason` 是 `Ready` 条件的原因。 |
+| `wecert_k8s_domaincertificate_not_before_timestamp_seconds` | Gauge | `namespace`、`name`、`issuer` | 证书生效时间。尚未签发时不输出。 |
+| `wecert_k8s_domaincertificate_not_after_timestamp_seconds` | Gauge | `namespace`、`name`、`issuer` | 证书到期时间。尚未签发时不输出。 |
+| `wecert_k8s_domaincertificate_renewal_timestamp_seconds` | Gauge | `namespace`、`name`、`issuer` | cert-manager 计划的续期时间。 |
+| `wecert_k8s_issuer_ready` | Gauge | `issuer`、`kind` | ClusterIssuer 是否就绪，`kind` 为 `private` 或 `acme`。签发器不存在时为 0。 |
+| `wecert_k8s_build_info` | Gauge | `version` | 控制器的版本，值恒为 1。 |
+
+此外还有 controller-runtime 自带的指标，例如调和错误数 `controller_runtime_reconcile_errors_total` 和调和耗时。
+
+chart 创建了指标 Service 和 ServiceMonitor。在腾讯云 Prometheus 中，需要先把 Prometheus 实例与集群关联，实例才会采集这些指标。告警规则以 PrometheusRule 的形式创建，集群里也有一份独立的规则文件 `deploy/prometheus/wecert-k8s-alerts.yaml`，供不使用 PrometheusRule 的环境使用。
+
+| 告警 | 触发条件 | 持续时间 | 含义与处理 |
+|---|---|---|---|
+| `WecertK8sDomainCertificateRefused` | 未就绪，原因不是 `Issuing` | 15 分钟 | 请求被拒绝，需要修改 `DomainCertificate` 或签发器。 |
+| `WecertK8sDomainCertificateStuckIssuing` | 一直在签发中 | 1 小时 | cert-manager 一直没有签发成功。 |
+| `WecertK8sDomainCertificateExpiring` | 剩余有效期小于有效期的四分之一 | 30 分钟 | 证书快到期，还没有续期。 |
+| `WecertK8sDomainCertificateRenewalOverdue` | 超过计划续期时间 6 小时 | 30 分钟 | 到了续期时间没有续期。 |
+| `WecertK8sDomainCertificateExpired` | 已经过期 | 立即 | 证书已过期，严重级别。 |
+| `WecertK8sIssuerNotReady` | 签发器未就绪 | 15 分钟 | ClusterIssuer 不可用或不存在。 |
+| `WecertK8sControllerAbsent` | 没有控制器的指标 | 10 分钟 | 控制器没有运行，或者指标没有被采集。严重级别。 |
+| `WecertK8sReconcileErrors` | 30 分钟内出现调和错误 | 30 分钟 | 控制器反复出错，查看日志。 |
+
+对接腾讯云 Prometheus 的步骤见 [docs/observability.zh-CN.md](docs/observability.zh-CN.md)。
+
+## Console
+
+Console 是控制器内置的一个页面，可以查看和签发证书。它只在集群内提供 Service，用 token 鉴权，通过端口转发访问。
+
+1. 生成一个至少 16 个字符的 token，写入 values：
+
+   ```yaml
+   console:
+     enabled: true
+     token: "<openssl rand -hex 32 生成的值>"
+   ```
+
+   拥有 token 的人可以查看集群里所有证书的信息，并创建和删除 `DomainCertificate`。请把 token 当作凭证保管。
+
+2. 执行 `make install`，然后建立端口转发：
+
+   ```bash
+   kubectl port-forward -n wecert-system svc/wecert-k8s-console 8082:8082
+   ```
+
+3. 在浏览器中打开 `http://127.0.0.1:8082/console`，输入 token。
+
+页面包含以下内容：
+
+- 签发器状态：私有 CA 和 ACME 是否就绪，ACME 的服务地址、profile 和验证方式。
+- 证书列表：可以搜索，并按命名空间、签发器和状态筛选。
+- 证书详情：状态、域名、Secret 中证书的信息（签发者、有效期、序列号）和事件。页面不读取私钥。
+- 创建和删除 `DomainCertificate`，下载根证书。
+
+也可以导出一份离线快照：
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:8082/console?snapshot=1' -o console.html
+```
+
+接口都需要 token，放在 `Authorization: Bearer <token>` 或 `X-Wecert-Token` 请求头中：
+
+| 方法 | 路径 | 功能 |
+|---|---|---|
+| GET | `/api/inventory` | 全部证书和签发器的状态。 |
+| GET | `/api/domaincertificates/{namespace}/{name}` | 一个证书的详情。 |
+| POST | `/api/domaincertificates` | 创建 `DomainCertificate`。 |
+| DELETE | `/api/domaincertificates/{namespace}/{name}` | 删除 `DomainCertificate`。 |
+| GET | `/api/root-ca` | 私有根证书（PEM 格式）。 |
+
+## 日志
+
+控制器把日志以 JSON 格式写到标准输出，字段包括时间、级别、消息，以及 `domaincertificate`、`namespace`、`issuer` 这类标识字段。
+
+以下情况会写一条日志：
+
+- 创建或更新 cert-manager 的 `Certificate`，以及删除时清理 `Certificate` 和 Secret。
+- `Ready` 条件的状态或原因发生变化，日志里有旧原因、新原因和消息。同一状态持续时不重复记录。
+- 调和出错。
+- Console 的每个请求，记录方法、路径、状态码和耗时。日志中不会出现 token。
+
+排查问题时，提高日志级别可以看到每轮调和的细节：
+
+```bash
+# 在 values 中为控制器增加启动参数，然后重新安装
+extraArgs:
+  - --zap-log-level=debug
+```
+
+或者临时查看某个 Pod 的日志：
+
+```bash
+kubectl logs -n wecert-system deploy/wecert-k8s --since=1h | grep status
+```
+
+在 TKE 上，容器标准输出可以由日志服务 CLS 采集。在控制台为集群开启日志采集，并把 `wecert-system` 命名空间加入采集范围后，就可以按 JSON 字段检索。
 
 ## 权限说明
 
 - 控制器只操作自己拥有的 `Certificate`。如果同名的 `Certificate` 已存在且不属于这个 `DomainCertificate`，控制器不会修改它，并报告 `CertificateConflict`。
 - 删除 `DomainCertificate` 时，cert-manager 不会删除它写入的 Secret，所以由控制器删除。控制器只删除带有 cert-manager 标记、确属这个 `DomainCertificate` 的 Secret，同名的其他 Secret 不受影响。
+- Console 使用控制器的服务账号工作：读取 Secret 中的证书和事件，并创建和删除 `DomainCertificate`。它不读取私钥。
 - 整个集群共用一个 Let's Encrypt 账号。任何能创建 `DomainCertificate` 的命名空间都会消耗同一份速率配额。请用 RBAC 控制谁能创建这个资源。
 - 关于 TKE 的注意事项（CLB 型 Ingress、私有 DNS）见 [docs/tke.zh-CN.md](docs/tke.zh-CN.md)。
 
@@ -172,10 +279,11 @@ make build           # 编译到 bin/manager
 make test            # 单元测试
 make manifests       # 生成 CRD、deepcopy 代码，并把 CRD 复制进 chart
 make helm-lint       # 检查并渲染 chart
+make alerts          # 从 chart 的 PrometheusRule 模板生成独立的告警规则文件
 make test-envtest    # 集成测试，需要先设置 KUBEBUILDER_ASSETS
 ```
 
-修改 `api/v1alpha1` 后要重新执行 `make manifests` 并提交生成的文件。
+修改 `api/v1alpha1` 后要重新执行 `make manifests` 并提交生成的文件。修改告警规则时只改 chart 里的 `templates/prometheusrule.yaml`，然后执行 `make alerts` 并提交生成的文件。
 
 ## 许可证
 

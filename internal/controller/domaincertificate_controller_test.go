@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -21,9 +22,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	controllermetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	"github.com/JerryZ529/wecert-k8s/api/v1alpha1"
 	"github.com/JerryZ529/wecert-k8s/internal/controller/certmanager"
+	"github.com/JerryZ529/wecert-k8s/internal/metrics"
 )
 
 const (
@@ -480,6 +483,120 @@ func TestFinalizeKeepsSecretsItDidNotIssue(t *testing.T) {
 
 	if err := h.client.Get(context.Background(), client.ObjectKeyFromObject(foreign), &corev1.Secret{}); err != nil {
 		t.Errorf("a Secret without the cert-manager annotation must be kept: %v", err)
+	}
+}
+
+// gaugeValue reads a gauge from the metrics registry by its labels.
+func gaugeValue(t *testing.T, name string, labels map[string]string) (float64, bool) {
+	t.Helper()
+	families, err := controllermetrics.Registry.Gather()
+	if err != nil {
+		t.Fatalf("gather metrics: %v", err)
+	}
+	seen := []string{}
+	for _, family := range families {
+		if family.GetName() != name {
+			continue
+		}
+		for _, metric := range family.GetMetric() {
+			got := map[string]string{}
+			for _, label := range metric.GetLabel() {
+				got[label.GetName()] = label.GetValue()
+			}
+			seen = append(seen, fmt.Sprint(got))
+			if equality.Semantic.DeepEqual(got, labels) {
+				return metric.GetGauge().GetValue(), true
+			}
+		}
+	}
+	t.Logf("gauge %s with labels %v is not present; the registry holds: %v", name, labels, seen)
+	return 0, false
+}
+
+func TestReconcilePublishesMetrics(t *testing.T) {
+	dc := newDomainCertificate(v1alpha1.IssuerPrivate, "example.com")
+	cert := ownedCertificate(t, dc, desiredCertificateSpec(dc, privateIssuer))
+	cert.Object["status"] = map[string]any{
+		"conditions": []any{map[string]any{
+			"type": certmanager.ConditionTypeReady, "status": "True", "reason": "Ready", "message": "Certificate is up to date and has not expired",
+		}},
+		"notBefore":   "2026-12-29T10:00:00Z",
+		"notAfter":    "2027-03-29T10:00:00Z",
+		"renewalTime": "2027-02-27T10:00:00Z",
+	}
+	h := newHarness(t, dc, clusterIssuer(privateIssuer, "CA", true, false, ""), clusterIssuer(acmeIssuerName, "ACME", true, true, ""), cert)
+	certificate := map[string]string{"namespace": testNamespace, "name": testName, "issuer": privateIssuer}
+	t.Cleanup(func() { metrics.RemoveDomainCertificate(testNamespace, testName, privateIssuer) })
+
+	h.reconcile(t, dc)
+
+	ready, ok := gaugeValue(t, "wecert_k8s_domaincertificate_ready", map[string]string{
+		"namespace": testNamespace, "name": testName, "issuer": privateIssuer, "reason": "Ready",
+	})
+	if !ok || ready != 1 {
+		t.Errorf("ready metric = %v (present %t), want 1", ready, ok)
+	}
+	notAfter, ok := gaugeValue(t, "wecert_k8s_domaincertificate_not_after_timestamp_seconds", certificate)
+	if want := float64(time.Date(2027, 3, 29, 10, 0, 0, 0, time.UTC).Unix()); !ok || notAfter != want {
+		t.Errorf("not_after metric = %v (present %t), want %v", notAfter, ok, want)
+	}
+	renewal, ok := gaugeValue(t, "wecert_k8s_domaincertificate_renewal_timestamp_seconds", certificate)
+	if want := float64(time.Date(2027, 2, 27, 10, 0, 0, 0, time.UTC).Unix()); !ok || renewal != want {
+		t.Errorf("renewal metric = %v (present %t), want %v", renewal, ok, want)
+	}
+
+	// A refused request reports its reason, and no expiry, until it is issued.
+	stored := getDomainCertificate(t, h, dc)
+	stored.Spec.Usages = []v1alpha1.KeyUsage{v1alpha1.UsageClientAuth}
+	stored.Spec.Issuer = v1alpha1.IssuerACME
+	if err := h.client.Update(context.Background(), stored); err != nil {
+		t.Fatal(err)
+	}
+	h.reconcile(t, dc)
+
+	ready, ok = gaugeValue(t, "wecert_k8s_domaincertificate_ready", map[string]string{
+		"namespace": testNamespace, "name": testName, "issuer": acmeIssuerName, "reason": v1alpha1.ReasonClientCertNeedsPrivateCA,
+	})
+	if !ok || ready != 0 {
+		t.Errorf("ready metric = %v (present %t), want 0 with the refusal reason", ready, ok)
+	}
+	if _, ok := gaugeValue(t, "wecert_k8s_domaincertificate_not_after_timestamp_seconds", certificate); ok {
+		t.Error("the not_after metric of the earlier issuer should be gone once the DomainCertificate changes issuer")
+	}
+
+	// Deleting the DomainCertificate removes its metrics.
+	gone := deleting(newDomainCertificate(v1alpha1.IssuerACME, "example.com"))
+	h = newHarness(t, gone, clusterIssuer(acmeIssuerName, "ACME", true, true, ""))
+	metrics.PublishDomainCertificate(metrics.Certificate{Namespace: testNamespace, Name: testName, Issuer: acmeIssuerName, Reason: "Ready"})
+
+	h.reconcile(t, gone)
+
+	if _, ok := gaugeValue(t, "wecert_k8s_domaincertificate_ready", map[string]string{
+		"namespace": testNamespace, "name": testName, "issuer": acmeIssuerName, "reason": "Ready",
+	}); ok {
+		t.Error("the metrics of a deleted DomainCertificate should be removed")
+	}
+}
+
+func TestIssuerReconcilePublishesMetrics(t *testing.T) {
+	issuer := clusterIssuer(privateIssuer, "CA", true, false, "")
+	h := newHarness(t, issuer)
+	r := &IssuerReconciler{Client: h.client, PrivateIssuerName: privateIssuer, ACMEIssuerName: acmeIssuerName}
+	t.Cleanup(func() { metrics.RemoveIssuer(privateIssuer); metrics.RemoveIssuer(acmeIssuerName) })
+
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: privateIssuer}}); err != nil {
+		t.Fatal(err)
+	}
+	if value, ok := gaugeValue(t, "wecert_k8s_issuer_ready", map[string]string{"issuer": privateIssuer, "kind": "private"}); !ok || value != 1 {
+		t.Errorf("issuer metric = %v (present %t), want 1 for a Ready issuer", value, ok)
+	}
+
+	// A missing issuer is reported as not ready, so that it can be alerted on.
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: acmeIssuerName}}); err != nil {
+		t.Fatal(err)
+	}
+	if value, ok := gaugeValue(t, "wecert_k8s_issuer_ready", map[string]string{"issuer": acmeIssuerName, "kind": "acme"}); !ok || value != 0 {
+		t.Errorf("issuer metric = %v (present %t), want 0 for a missing issuer", value, ok)
 	}
 }
 

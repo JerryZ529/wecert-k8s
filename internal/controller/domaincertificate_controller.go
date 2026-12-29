@@ -21,6 +21,7 @@ import (
 
 	"github.com/JerryZ529/wecert-k8s/api/v1alpha1"
 	"github.com/JerryZ529/wecert-k8s/internal/controller/certmanager"
+	"github.com/JerryZ529/wecert-k8s/internal/metrics"
 )
 
 // finalizerName marks a DomainCertificate whose Certificate and Secret the
@@ -184,8 +185,12 @@ func (r *DomainCertificateReconciler) mirrorStatus(ctx context.Context, dc *v1al
 			fmt.Sprintf("cert-manager reports that the certificate is not ready%s. Check it with: kubectl describe certificate %s -n %s",
 				withDetail(ready), dc.Name, dc.Namespace))
 	}
-	err := r.writeStatus(ctx, dc, condition, issuerName,
-		parseTime(status.NotAfter), parseTime(status.RenewalTime), parseTime(status.LastFailureTime))
+	err := r.writeStatus(ctx, dc, condition, issuerName, certificateTimes{
+		notBefore:       parseTime(status.NotBefore),
+		notAfter:        parseTime(status.NotAfter),
+		renewalTime:     parseTime(status.RenewalTime),
+		lastFailureTime: parseTime(status.LastFailureTime),
+	})
 	return ctrl.Result{}, err
 }
 
@@ -193,7 +198,7 @@ func (r *DomainCertificateReconciler) mirrorStatus(ctx context.Context, dc *v1al
 // again after requeue.
 func (r *DomainCertificateReconciler) notReady(ctx context.Context, dc *v1alpha1.DomainCertificate, reason, message string, requeue time.Duration) (ctrl.Result, error) {
 	condition := newCondition(dc, metav1.ConditionFalse, reason, message)
-	if err := r.writeStatus(ctx, dc, condition, r.issuerName(dc.Spec.Issuer), nil, nil, nil); err != nil {
+	if err := r.writeStatus(ctx, dc, condition, r.issuerName(dc.Spec.Issuer), certificateTimes{}); err != nil {
 		return ctrl.Result{}, err
 	}
 	return ctrl.Result{RequeueAfter: requeue}, nil
@@ -206,7 +211,7 @@ func (r *DomainCertificateReconciler) refuse(ctx context.Context, dc *v1alpha1.D
 		r.Recorder.Eventf(dc, nil, corev1.EventTypeWarning, reason, "Refusing", "%s", message)
 	}
 	condition := newCondition(dc, metav1.ConditionFalse, reason, message)
-	return ctrl.Result{}, r.writeStatus(ctx, dc, condition, r.issuerName(dc.Spec.Issuer), nil, nil, nil)
+	return ctrl.Result{}, r.writeStatus(ctx, dc, condition, r.issuerName(dc.Spec.Issuer), certificateTimes{})
 }
 
 // fail records a reconciliation error. The error is returned so that the
@@ -215,24 +220,45 @@ func (r *DomainCertificateReconciler) fail(ctx context.Context, dc *v1alpha1.Dom
 	logf.FromContext(ctx).Error(err, "reconcile failed", "domaincertificate", dc.Name, "namespace", dc.Namespace)
 	// The original error decides the outcome; a status write that fails on top of it is only logged.
 	condition := newCondition(dc, metav1.ConditionFalse, v1alpha1.ReasonReconcileError, err.Error())
-	if statusErr := r.writeStatus(ctx, dc, condition, r.issuerName(dc.Spec.Issuer), nil, nil, nil); statusErr != nil {
+	if statusErr := r.writeStatus(ctx, dc, condition, r.issuerName(dc.Spec.Issuer), certificateTimes{}); statusErr != nil {
 		logf.FromContext(ctx).Error(statusErr, "could not write status", "domaincertificate", dc.Name)
 	}
 	return ctrl.Result{}, err
 }
 
-// writeStatus stores the Ready condition and the certificate times. Nothing
-// is written when the status already says this, so a status write never
-// triggers another pass.
-func (r *DomainCertificateReconciler) writeStatus(ctx context.Context, dc *v1alpha1.DomainCertificate, condition metav1.Condition, issuerName string, notAfter, renewalTime, lastFailureTime *metav1.Time) error {
+// certificateTimes are the times of the issued certificate that the status
+// reports. A nil time is not reported.
+type certificateTimes struct {
+	notBefore, notAfter, renewalTime, lastFailureTime *metav1.Time
+}
+
+// writeStatus stores the Ready condition and the certificate times, and
+// publishes the metrics of the DomainCertificate.
+//
+// Nothing is written when the status already says this, so a status write
+// never triggers another pass. The metrics are published on every call,
+// because they are kept in memory and do not survive a restart.
+func (r *DomainCertificateReconciler) writeStatus(ctx context.Context, dc *v1alpha1.DomainCertificate, condition metav1.Condition, issuerName string, times certificateTimes) error {
+	previous := meta.FindStatusCondition(dc.Status.Conditions, v1alpha1.ConditionReady)
+	metrics.PublishDomainCertificate(metrics.Certificate{
+		Namespace:   dc.Namespace,
+		Name:        dc.Name,
+		Issuer:      issuerName,
+		Ready:       condition.Status == metav1.ConditionTrue,
+		Reason:      condition.Reason,
+		NotBefore:   timeOf(times.notBefore),
+		NotAfter:    timeOf(times.notAfter),
+		RenewalTime: timeOf(times.renewalTime),
+	})
+
 	next := dc.DeepCopy()
 	meta.SetStatusCondition(&next.Status.Conditions, condition)
 	next.Status.ObservedGeneration = dc.Generation
 	next.Status.SecretName = secretName(dc)
 	next.Status.IssuerRef = &v1alpha1.IssuerRef{Group: certmanager.GroupName, Kind: certmanager.KindClusterIssuer, Name: issuerName}
-	next.Status.NotAfter = notAfter
-	next.Status.RenewalTime = renewalTime
-	next.Status.LastFailureTime = lastFailureTime
+	next.Status.NotAfter = times.notAfter
+	next.Status.RenewalTime = times.renewalTime
+	next.Status.LastFailureTime = times.lastFailureTime
 	if equality.Semantic.DeepEqual(next.Status, dc.Status) {
 		return nil
 	}
@@ -246,7 +272,30 @@ func (r *DomainCertificateReconciler) writeStatus(ctx context.Context, dc *v1alp
 		return fmt.Errorf("update status of DomainCertificate %s: %w", dc.Name, err)
 	}
 	dc.Status = next.Status
+	if conditionChanged(previous, condition) {
+		logf.FromContext(ctx).Info("status changed", "domaincertificate", dc.Name, "namespace", dc.Namespace,
+			"issuer", issuerName, "from", describeReadyCondition(previous),
+			"to", fmt.Sprintf("%s/%s", condition.Status, condition.Reason), "message", condition.Message)
+	}
 	return nil
+}
+
+func conditionChanged(previous *metav1.Condition, next metav1.Condition) bool {
+	return previous == nil || previous.Status != next.Status || previous.Reason != next.Reason
+}
+
+func describeReadyCondition(condition *metav1.Condition) string {
+	if condition == nil {
+		return "none"
+	}
+	return fmt.Sprintf("%s/%s", condition.Status, condition.Reason)
+}
+
+func timeOf(value *metav1.Time) time.Time {
+	if value == nil {
+		return time.Time{}
+	}
+	return value.Time
 }
 
 // finalize removes the Certificate and the Secret of a DomainCertificate that
@@ -255,6 +304,7 @@ func (r *DomainCertificateReconciler) writeStatus(ctx context.Context, dc *v1alp
 // deletes a Certificate, so it is removed here, but only when cert-manager
 // wrote it for this DomainCertificate.
 func (r *DomainCertificateReconciler) finalize(ctx context.Context, dc *v1alpha1.DomainCertificate) (ctrl.Result, error) {
+	metrics.RemoveDomainCertificate(dc.Namespace, dc.Name, r.issuerName(dc.Spec.Issuer))
 	if !controllerutil.ContainsFinalizer(dc, finalizerName) {
 		return ctrl.Result{}, nil
 	}

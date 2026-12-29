@@ -57,12 +57,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26'
+          check-latest: true
       - name: Install helm
         run: |
           curl -fsSL https://get.helm.sh/helm-v4.2.3-linux-amd64.tar.gz | sudo tar -xz --strip-components=1 -C /usr/local/bin linux-amd64/helm
           helm version --short
       - name: Lint and render
         run: make helm-lint
+      - name: The alert rules file matches the chart
+        run: make alerts-check
 
   envtest:
     name: Integration test

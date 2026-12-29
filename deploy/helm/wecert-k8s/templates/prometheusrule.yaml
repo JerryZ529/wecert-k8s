@@ -1,0 +1,119 @@
+{{- if and .Values.prometheusRule.enabled (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1") }}
+# The alert rules of wecert-k8s.
+#
+# deploy/prometheus/wecert-k8s-alerts.yaml holds the same rules as a plain
+# Prometheus file. It is generated from this template by `make alerts`.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "wecert-k8s.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wecert-k8s.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: wecert-k8s
+      rules:
+        # A request that the controller refused will not issue until someone
+        # changes the DomainCertificate or the issuer, so it needs a person.
+        # The reason label says why; the usual causes are a client certificate
+        # requested from Let's Encrypt, a wildcard without a DNS-01 solver, an
+        # issuer of the wrong kind, and a Certificate of the same name this
+        # object does not own.
+        - alert: WecertK8sDomainCertificateRefused
+          expr: wecert_k8s_domaincertificate_ready{reason!~"Issuing|Unknown"} == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "DomainCertificate {{ "{{ $labels.namespace }}" }}/{{ "{{ $labels.name }}" }} was refused ({{ "{{ $labels.reason }}" }})"
+            description: "The controller does not issue this DomainCertificate. Check the Ready condition: kubectl describe domaincertificate {{ "{{ $labels.name }}" }} -n {{ "{{ $labels.namespace }}" }}. The console shows the same message."
+
+        # cert-manager reports that it is still issuing after an hour. Common
+        # causes are an ACME challenge that does not validate, or an issuer
+        # that is not Ready.
+        - alert: WecertK8sDomainCertificateStuckIssuing
+          expr: wecert_k8s_domaincertificate_ready{reason="Issuing"} == 0
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "DomainCertificate {{ "{{ $labels.namespace }}" }}/{{ "{{ $labels.name }}" }} has been issuing for an hour"
+            description: "cert-manager has not issued the certificate. Check its events: kubectl describe certificate {{ "{{ $labels.name }}" }} -n {{ "{{ $labels.namespace }}" }}."
+
+        # Less than a quarter of its lifetime is left and the certificate has
+        # not been renewed. A quarter works for every lifetime: 22.5 days for
+        # a 90-day certificate and 40 hours for a 160-hour one. A fixed window
+        # would be late for the short ones and fire throughout the long ones.
+        - alert: WecertK8sDomainCertificateExpiring
+          expr: |
+            (wecert_k8s_domaincertificate_not_after_timestamp_seconds > 0)
+            and
+            (wecert_k8s_domaincertificate_not_after_timestamp_seconds - time())
+              < (wecert_k8s_domaincertificate_not_after_timestamp_seconds - wecert_k8s_domaincertificate_not_before_timestamp_seconds) / 4
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The certificate of DomainCertificate {{ "{{ $labels.namespace }}" }}/{{ "{{ $labels.name }}" }} expires soon and has not been renewed"
+            description: "cert-manager renews a certificate two thirds of the way through its lifetime, so by now it should have. Check the Certificate: kubectl describe certificate {{ "{{ $labels.name }}" }} -n {{ "{{ $labels.namespace }}" }}."
+
+        # cert-manager planned a renewal time and that time is six hours past.
+        - alert: WecertK8sDomainCertificateRenewalOverdue
+          expr: |
+            (wecert_k8s_domaincertificate_renewal_timestamp_seconds > 0)
+            and
+            (time() - wecert_k8s_domaincertificate_renewal_timestamp_seconds > 21600)
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The renewal of DomainCertificate {{ "{{ $labels.namespace }}" }}/{{ "{{ $labels.name }}" }} is overdue"
+            description: "cert-manager planned to renew the certificate more than six hours ago and the certificate is still the old one. Check the CertificateRequest: kubectl get certificaterequest -n {{ "{{ $labels.namespace }}" }}."
+
+        - alert: WecertK8sDomainCertificateExpired
+          expr: |
+            (wecert_k8s_domaincertificate_not_after_timestamp_seconds > 0)
+            and
+            (time() > wecert_k8s_domaincertificate_not_after_timestamp_seconds)
+          labels:
+            severity: critical
+          annotations:
+            summary: "The certificate of DomainCertificate {{ "{{ $labels.namespace }}" }}/{{ "{{ $labels.name }}" }} has expired"
+            description: "Everything that serves this certificate is failing TLS handshakes. Check the Certificate: kubectl describe certificate {{ "{{ $labels.name }}" }} -n {{ "{{ $labels.namespace }}" }}."
+
+        # The ClusterIssuer is not Ready or does not exist. Nothing that uses
+        # it can be issued or renewed.
+        - alert: WecertK8sIssuerNotReady
+          expr: wecert_k8s_issuer_ready == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "ClusterIssuer {{ "{{ $labels.issuer }}" }} is not ready"
+            description: "Check it with: kubectl describe clusterissuer {{ "{{ $labels.issuer }}" }}. For the ACME issuer the usual cause is that the DNS-01 webhook or the Secret with the DNS credentials is missing."
+
+        # The controller is down, or its metrics are not collected.
+        - alert: WecertK8sControllerAbsent
+          expr: absent(wecert_k8s_build_info)
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: The wecert-k8s controller is not running or its metrics are not collected
+            description: "Check the pods: kubectl get pods -n {{ .Release.Namespace }}. When they are running, check that the ServiceMonitor is selected by the Prometheus instance."
+
+        # The controller keeps failing to reconcile. Each failure is retried
+        # with backoff, so the errors also show in its log.
+        - alert: WecertK8sReconcileErrors
+          expr: increase(controller_runtime_reconcile_errors_total{controller="domaincertificate"}[30m]) > 0
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: The wecert-k8s controller keeps failing to reconcile
+            description: "Look for the errors in the log: kubectl logs -n {{ .Release.Namespace }} deploy/{{ include "wecert-k8s.fullname" . }} --since=30m."
+{{- end }}

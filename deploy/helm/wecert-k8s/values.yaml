@@ -10,6 +10,10 @@ image:
 # translated by one controller, and the chart does not set up leader election.
 replicaCount: 1
 
+# extraArgs are appended to the controller's command line, for example
+# --zap-log-level=debug to log every reconciliation.
+extraArgs: []
+
 imagePullSecrets: []
 nameOverride: ""
 
@@ -40,6 +44,40 @@ resources: {}
 nodeSelector: {}
 tolerations: []
 affinity: {}
+
+# Metrics of the controller, served on port 8080.
+metrics:
+  serviceMonitor:
+    # enabled creates a ServiceMonitor, so that the Prometheus Operator and
+    # Tencent Cloud Prometheus collect the metrics. It is only created when
+    # the cluster has the monitoring.coreos.com API.
+    enabled: true
+    interval: 30s
+    # labels are added to the ServiceMonitor. Tencent Cloud Prometheus selects
+    # ServiceMonitors by label when the instance is associated with a cluster.
+    labels: {}
+  # certManagerServiceMonitor also collects the metrics cert-manager exposes
+  # on port 9402: the expiry and renewal time of every Certificate, and the
+  # ACME requests. Turn it off when they are already collected.
+  certManagerServiceMonitor:
+    enabled: true
+
+# Alert rules, as a PrometheusRule. It is only created when the cluster has
+# the monitoring.coreos.com API. deploy/prometheus/wecert-k8s-alerts.yaml holds
+# the same rules as a plain file.
+prometheusRule:
+  enabled: true
+  labels: {}
+
+# Console: a page for viewing and managing DomainCertificates, served by the
+# controller on port 8082. It is protected by a token and is reached with
+# kubectl port-forward. Enable it by setting a token of at least 16 characters:
+#   openssl rand -hex 32
+console:
+  enabled: false
+  token: ""
+  service:
+    annotations: {}
 
 # Namespace where cert-manager is installed. ClusterIssuers read their
 # Secrets from this namespace, so the root CA Secret is created there.
