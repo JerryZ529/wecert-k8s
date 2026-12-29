@@ -8,6 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -53,9 +54,18 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Secrets are reached directly instead of through the manager's cache:
+	// the cache would watch every Secret in the cluster, while the controller
+	// only reads and deletes the ones it issued.
+	secrets, err := client.New(mgr.GetConfig(), client.Options{Scheme: scheme})
+	if err != nil {
+		setupLog.Error(err, "could not create the client for Secrets")
+		os.Exit(1)
+	}
 	r := &controller.DomainCertificateReconciler{
-		Client:            mgr.GetClient(),
-		Scheme:            scheme,
+		Client:             mgr.GetClient(),
+		Secrets:            secrets,
+		Scheme:             scheme,
 		PrivateIssuerName: privateIssuerName,
 		ACMEIssuerName:    acmeIssuerName,
 		Recorder:          mgr.GetEventRecorder("wecert-k8s"),

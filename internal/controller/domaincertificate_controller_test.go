@@ -79,7 +79,8 @@ func newHarness(t *testing.T, objects ...client.Object) *harness {
 func (h *harness) reconcile(t *testing.T, dc *v1alpha1.DomainCertificate) ctrl.Result {
 	t.Helper()
 	r := &DomainCertificateReconciler{
-		Client:            h.client,
+		Client:             h.client,
+		Secrets:            h.client,
 		PrivateIssuerName: privateIssuer,
 		ACMEIssuerName:    acmeIssuerName,
 		Recorder:          h.recorder,

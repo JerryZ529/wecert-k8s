@@ -85,6 +85,7 @@ func TestEnvtestDomainCertificate(t *testing.T) {
 
 	r := &DomainCertificateReconciler{
 		Client:            c,
+		Secrets:           c,
 		PrivateIssuerName: "wecert-private-ca",
 		ACMEIssuerName:    "wecert-acme",
 		Recorder:          events.NewFakeRecorder(16),

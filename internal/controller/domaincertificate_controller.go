@@ -53,6 +53,9 @@ type DomainCertificateReconciler struct {
 	PrivateIssuerName string
 	// ACMEIssuerName is the ClusterIssuer behind issuer: acme.
 	ACMEIssuerName string
+	// Secrets reads and deletes Secrets without the manager's cache, so that
+	// the controller needs no permission to list them.
+	Secrets client.Client
 	// Recorder emits events on the DomainCertificate.
 	Recorder events.EventRecorder
 }
@@ -268,13 +271,16 @@ func (r *DomainCertificateReconciler) finalize(ctx context.Context, dc *v1alpha1
 	}
 
 	secret := &corev1.Secret{}
-	err = r.Get(ctx, client.ObjectKey{Namespace: dc.Namespace, Name: secretName(dc)}, secret)
+	// Secrets are read and deleted through the uncached client. The manager's
+	// cached client would start watching every Secret in the cluster, which
+	// needs a permission the controller should not have.
+	err = r.Secrets.Get(ctx, client.ObjectKey{Namespace: dc.Namespace, Name: secretName(dc)}, secret)
 	switch {
 	case apierrors.IsNotFound(err):
 	case err != nil:
 		return r.fail(ctx, dc, err)
 	case secret.Annotations[certificateNameAnnotation] == dc.Name:
-		if err := r.Delete(ctx, secret); err != nil && !apierrors.IsNotFound(err) {
+		if err := r.Secrets.Delete(ctx, secret); err != nil && !apierrors.IsNotFound(err) {
 			return r.fail(ctx, dc, fmt.Errorf("delete Secret %s/%s: %w", dc.Namespace, secret.Name, err))
 		}
 	}
